@@ -94,8 +94,15 @@ update public.plan_types
        description = 'A 3 month plan with a minimum of 200,000 naira. Interest is paid with the savings at maturity.'
  where code = 'child';
 -- Child plans already running switch too: they leave the monthly interest schedule and are paid at maturity.
-update public.member_plans set dividends_at_maturity = true, interest_pay_day = null
- where plan_type = 'child' and not dividends_at_maturity;
+-- Done as a workflow step: member plans otherwise change only through the plan workflow.
+do $child$
+begin
+  perform app.begin_workflow();
+  update public.member_plans set dividends_at_maturity = true, interest_pay_day = null
+   where plan_type = 'child' and not dividends_at_maturity;
+  perform app.end_workflow();
+end;
+$child$;
 
 -- ---------------------------------------------------------------------------
 -- 3. Which of a member's entries Accounts has confirmed

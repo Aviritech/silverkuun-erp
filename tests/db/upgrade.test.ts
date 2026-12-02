@@ -109,4 +109,36 @@ describe("upgrading a database that already has data", () => {
       { id: "00000000-0000-0000-0000-0000000000a2", introduced_by: null, source: "staff" },
     ]);
   });
+  it("moves running Child savings plans to pay at maturity despite the plan guard", async () => {
+    const db = await createTestDatabase({ before: "20261119000110" });
+    await db.exec(`
+      set session_replication_role = replica;
+      insert into member_plans (member_id, branch_id, plan_type, contribution_amount, contribution_frequency, start_date, maturity_date, created_by, interest_rate, dividends_at_maturity, interest_pay_day)
+      values (gen_random_uuid(), gen_random_uuid(), 'child', 200000, 'one_off', '2026-11-01', '2027-02-01', gen_random_uuid(), 12, false, 25);
+      set session_replication_role = origin;
+    `);
+
+    await applyMigrations(db, { from: "20261119000110" });
+
+    const res = await db.query("select dividends_at_maturity, interest_pay_day from member_plans");
+    expect(res.rows).toEqual([{ dividends_at_maturity: true, interest_pay_day: null }]);
+  });
+  it("runs the Kuun savings answers last, after the later migrations, as production did", async () => {
+    const db = await createTestDatabase({ before: "20261119000110" });
+    await applyMigrations(db, { from: "20261119000120" });
+    await db.exec(`
+      set session_replication_role = replica;
+      insert into member_plans (member_id, branch_id, plan_type, contribution_amount, contribution_frequency, start_date, maturity_date, created_by, interest_rate, dividends_at_maturity, interest_pay_day)
+      values (gen_random_uuid(), gen_random_uuid(), 'child', 200000, 'one_off', '2026-11-01', '2027-02-01', gen_random_uuid(), 12, false, 25);
+      set session_replication_role = origin;
+    `);
+
+    await applyMigrations(db, { from: "20261119000110", before: "20261119000120" });
+    await applyMigrations(db, { from: "20261119000110", before: "20261119000120" });
+
+    const res = await db.query("select dividends_at_maturity, interest_pay_day from member_plans");
+    expect(res.rows).toEqual([{ dividends_at_maturity: true, interest_pay_day: null }]);
+    const months = await db.query<{ m: number }>("select app.months_held('2026-01-01', '2026-03-22') as m");
+    expect(months.rows[0].m).toBeGreaterThan(0);
+  });
 });
