@@ -21,7 +21,7 @@ alter type public.contribution_kind add value if not exists 'plan_transfer';
 
 alter table public.journal_entries drop constraint if exists journal_entries_source_check;
 alter table public.journal_entries add constraint journal_entries_source_check
-  check (source in ('manual', 'transaction', 'reversal', 'bill', 'payroll', 'savings_recovery', 'rollover'));
+  check (source in ('manual', 'transaction', 'reversal', 'bill', 'payroll', 'savings_recovery', 'year_end', 'rollover'));
 
 insert into public.permissions (code, description) values
   ('plans.rollover.request', 'Ask to roll a matured plan over into a new plan'),

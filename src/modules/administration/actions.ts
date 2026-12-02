@@ -597,7 +597,19 @@ export async function saveBranchTarget(
 // Liquidation of a member's savings: Operations requests, the Branch Manager approves, Accounts pays.
 // ---------------------------------------------------------------------------
 
-const LIQUIDATION_FIELDS = ["amount", "beneficiary_account_name", "bank_code", "bank_name", "bank_account_no", "note"] as const;
+const LIQUIDATION_FIELDS = [
+  "amount",
+  "beneficiary_account_name",
+  "bank_code",
+  "bank_name",
+  "bank_account_no",
+  "note",
+  "new_plan_type",
+  "new_contribution_amount",
+  "new_contribution_frequency",
+  "new_tenure_months",
+  "new_interest_pay_day",
+] as const;
 
 function liquidationDone() {
   revalidatePath("/administration", "layout");
@@ -626,6 +638,16 @@ export async function requestLiquidation(
     p_bank_name: v.bank_code ? null : v.bank_name,
     p_account_no: v.bank_account_no,
     p_note: v.note,
+    // Only a part payout carries a new plan; the database asks for one when the amount is below the savings.
+    p_new_plan: v.new_plan_type
+      ? {
+          plan_type: v.new_plan_type,
+          contribution_amount: v.new_contribution_amount,
+          contribution_frequency: v.new_contribution_frequency ?? "one_off",
+          tenure_months: v.new_tenure_months,
+          interest_pay_day: v.new_interest_pay_day,
+        }
+      : null,
   });
   if (error) return { error: friendlyDbError(error) };
   return liquidationDone();
@@ -765,16 +787,25 @@ export async function cancelRollover(id: string, _prev: ActionState, formData: F
 }
 
 // ---------------------------------------------------------------------------
-// Top ups from Accounts: the branch logs each one against the member's plan, or sends it back.
+// Inflows from Accounts: the branch logs each one against the member's plan, or sends it back.
 // ---------------------------------------------------------------------------
 
 export async function logTopUp(topUpId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireModule(administrationModule);
-  const parsed = logTopUpSchema.safeParse({ member_plan_id: formData.get("member_plan_id") ?? "", note: formData.get("note") ?? "" });
+  const parsed = logTopUpSchema.safeParse({
+    member_plan_id: formData.get("member_plan_id") ?? "",
+    note: formData.get("note") ?? "",
+    inflow_type: formData.get("inflow_type") ?? "",
+  });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const supabase = await createClient();
   const { data, error } = await supabase
-    .rpc("log_top_up", { p_id: topUpId, p_plan_id: parsed.data.member_plan_id, p_note: parsed.data.note })
+    .rpc("log_top_up", {
+      p_id: topUpId,
+      p_plan_id: parsed.data.member_plan_id,
+      p_note: parsed.data.note,
+      p_inflow_type: parsed.data.inflow_type,
+    })
     .single<{ member_id: string }>();
   if (error) return { error: friendlyDbError(error) };
   revalidatePath("/administration", "layout");
