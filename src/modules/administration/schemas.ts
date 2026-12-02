@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { DOCUMENT_TYPES, FREQUENCIES, ID_TYPES, ISSUE_CHANNELS, MAX_SIGNATURE_LENGTH, NIGERIAN_STATES, PAYMENT_METHODS } from "./constants";
+import {
+  DOCUMENT_TYPES,
+  EMPLOYMENT_STATUSES,
+  FREQUENCIES,
+  GENDERS,
+  ISSUE_CHANNELS,
+  MARITAL_STATUSES,
+  MAX_SIGNATURE_LENGTH,
+  NIGERIAN_STATES,
+  PAYMENT_METHODS,
+  RESIDENCE_STATUSES,
+} from "./constants";
 
 const optionalText = z
   .string()
@@ -17,27 +28,99 @@ const optionalPayDay = z.coerce
   .nullable()
   .or(z.literal("").transform(() => null));
 
+/** Optional free text of at most `max` characters, as the members table checks it. */
+const upTo = (max: number, what: string) =>
+  optionalText.pipe(z.string().max(max, `Keep ${what} under ${max} characters`).nullable());
+
+const optionalChoice = <T extends Record<string, string>>(options: T) =>
+  z
+    .enum(Object.keys(options) as [keyof T & string])
+    .nullable()
+    .or(z.literal("").transform(() => null));
+
+const optionalPhone = (what: string) =>
+  optionalText.pipe(
+    z.string().min(7, `Enter the full ${what}`).max(30, `Keep the ${what} under 30 characters`).nullable(),
+  );
+
+/**
+ * The member's details, laid out as Kuun's "KYC FORM - CUSTOMER PROFILE". The paper form's means of ID and next of
+ * kin are separate boxes; memberRow() turns them into the id_type / id_number and next_of_kin_name columns too.
+ */
 export const memberSchema = z.object({
   branch_id: z.guid("Choose a branch"),
-  title: optionalText,
+  title: upTo(30, "the title"),
   first_name: z.string().trim().min(1, "Enter the first name"),
   middle_name: optionalText,
-  last_name: z.string().trim().min(1, "Enter the last name"),
-  date_of_birth: isoDate.nullable().or(z.literal("").transform(() => null)),
-  gender: z.enum(["female", "male"]).nullable().or(z.literal("").transform(() => null)),
-  phone: z.string().trim().min(7, "Enter a phone number"),
-  email: z.email("Enter a valid email").nullable().or(z.literal("").transform(() => null)),
-  address: z.string().trim().min(1, "Enter the house number and street"),
-  address_city: optionalText.pipe(z.string().max(100, "Keep the town under 100 characters").nullable()),
+  last_name: z.string().trim().min(1, "Enter the surname"),
+  gender: optionalChoice(GENDERS),
+  marital_status: optionalChoice(MARITAL_STATUSES),
+
+  // Residential address
+  address_street_number: upTo(20, "the street number"),
+  address: z.string().trim().min(1, "Enter the street name"),
+  address_landmark: upTo(200, "the bus stop or landmark"),
+  address_city: upTo(100, "the town"),
   address_lga: z.string().trim().min(1, "Enter the LGA").max(100, "Keep the LGA under 100 characters"),
   address_state: z.enum(NIGERIAN_STATES, "Choose the state"),
-  address_landmark: optionalText.pipe(z.string().max(200, "Keep the landmark under 200 characters").nullable()),
+  nationality: upTo(60, "the nationality"),
+  business_address: upTo(300, "the business address"),
+
+  // Contact
+  telephone: optionalPhone("telephone number"),
+  phone: z.string().trim().min(7, "Enter a mobile number"),
+  mother_maiden_name: upTo(100, "the maiden name"),
+  email: z.email("Enter a valid email").nullable().or(z.literal("").transform(() => null)),
+
+  // Birth and origin
+  date_of_birth: isoDate.nullable().or(z.literal("").transform(() => null)),
+  place_of_birth: upTo(100, "the place of birth"),
+  religion: upTo(60, "the religion"),
+  place_of_worship: upTo(300, "the place of worship"),
+  state_of_origin: z
+    .enum(NIGERIAN_STATES, "Choose the state of origin")
+    .nullable()
+    .or(z.literal("").transform(() => null)),
+  lga_of_origin: upTo(100, "the LGA"),
+
+  // Identification
   nin: z.string().trim().regex(/^\d{11}$/, "A NIN is 11 digits"),
-  id_type: z.enum(Object.keys(ID_TYPES) as [keyof typeof ID_TYPES], "Choose an ID type"),
-  id_number: z.string().trim().min(1, "Enter the ID number"),
-  next_of_kin_name: optionalText,
+  drivers_licence_no: upTo(40, "the licence number"),
+  passport_no: upTo(40, "the passport number"),
+  pencom_pin: upTo(40, "the PENCOM PIN"),
+  tax_id: upTo(40, "the tax ID"),
+  other_id: upTo(100, "the other ID"),
+
+  // Occupation and employer
+  residence_status: optionalChoice(RESIDENCE_STATUSES),
+  occupation: upTo(100, "the occupation"),
+  business_category: upTo(100, "the business category"),
+  business_sector: upTo(100, "the business sector"),
+  statutory_information: upTo(300, "the statutory information"),
+  employment_status: optionalChoice(EMPLOYMENT_STATUSES),
+  employer_name: upTo(200, "the employer's name"),
+  employer_address: upTo(300, "the employer's address"),
+  employer_country: upTo(60, "the country"),
+  employer_state: upTo(100, "the state"),
+  employer_lga: upTo(100, "the LGA"),
+
+  // Spouse
+  spouse_surname: upTo(100, "the surname"),
+  spouse_first_name: upTo(100, "the first name"),
+  spouse_other_name: upTo(100, "the other name"),
+
+  // Next of kin
+  next_of_kin_surname: upTo(100, "the surname"),
+  next_of_kin_first_name: upTo(100, "the first name"),
+  next_of_kin_other_name: upTo(100, "the other name"),
+  next_of_kin_address: upTo(300, "the address"),
+  next_of_kin_gender: optionalChoice(GENDERS),
+  next_of_kin_telephone: optionalPhone("telephone number"),
   next_of_kin_phone: optionalText,
-  next_of_kin_relationship: optionalText,
+  next_of_kin_relationship: upTo(60, "the relationship"),
+  next_of_kin_occupation: upTo(100, "the occupation"),
+
+  // Bank account for interest payments
   bank_code: z
     .string()
     .regex(/^\d{3}$/, "Choose the bank")
@@ -52,6 +135,25 @@ export const memberSchema = z.object({
     .or(z.literal("").transform(() => null)),
 });
 export type MemberInput = z.infer<typeof memberSchema>;
+
+type KycSource = Pick<
+  MemberInput,
+  "nin" | "drivers_licence_no" | "passport_no" | "next_of_kin_first_name" | "next_of_kin_other_name" | "next_of_kin_surname"
+>;
+
+/**
+ * The columns the rest of the system reads, worked out from the KYC boxes: the member's main means of ID (the driver's
+ * licence, else the passport, else the national ID card, which every member has) and the next of kin's full name.
+ */
+export function memberRow<T extends KycSource>(v: T) {
+  const [id_type, id_number] = v.drivers_licence_no
+    ? ["drivers_licence", v.drivers_licence_no]
+    : v.passport_no
+      ? ["international_passport", v.passport_no]
+      : ["national_id", v.nin];
+  const kin = [v.next_of_kin_first_name, v.next_of_kin_other_name, v.next_of_kin_surname].filter(Boolean).join(" ");
+  return { ...v, id_type, id_number, next_of_kin_name: kin || null };
+}
 
 export const amendmentSchema = z.object({
   amendment_reason: z.string().trim().min(5, "Say why this approved record is being changed"),

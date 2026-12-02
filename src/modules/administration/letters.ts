@@ -1,6 +1,7 @@
 import "server-only";
 import { dbFailure } from "@/lib/db-errors";
 import { createClient } from "@/lib/supabase/server";
+import { signaturesFor } from "@/modules/signatures/queries";
 import type { Contribution, Member, Plan } from "./queries";
 
 /** The member's name as the letters write it: first, middle and last name, in capitals. */
@@ -80,4 +81,54 @@ export function interestPayDay(plan: { interest_pay_day?: number | null }, membe
 export function standingContributions(contributions: Contribution[]): Contribution[] {
   const reversed = new Set(contributions.filter((c) => c.reverses_id).map((c) => c.reverses_id));
   return contributions.filter((c) => c.kind !== "reversal" && !reversed.has(c.id));
+}
+
+/** A signature for the KYC form: an e-signature image when there is one, else just who signs and when. */
+export type KycSignature = { name: string | null; date: string | null; imageUrl: string | null };
+
+/**
+ * Everything the printed KYC form needs: the member, their passport photograph (when one was uploaded as an image),
+ * and the signatures recorded on their latest uploaded KYC form, the customer's and the account officer's.
+ * The account officer is the staff member who signed it, or else the officer who prepared the file.
+ */
+export async function getKycLetter(memberId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("members").select("*").eq("id", memberId).maybeSingle();
+  if (error) throw dbFailure(error);
+  if (!data) return null;
+  const member = data as Member;
+
+  const { data: docs, error: docError } = await supabase
+    .from("member_documents")
+    .select("id, document_type, mime_type, storage_path, uploaded_at")
+    .eq("member_id", memberId)
+    .in("document_type", ["passport_photo", "kyc_form"])
+    .order("uploaded_at", { ascending: false });
+  if (docError) throw dbFailure(docError);
+  const rows = (docs ?? []) as { id: string; document_type: string; mime_type: string; storage_path: string; uploaded_at: string }[];
+  const photo = rows.find((d) => d.document_type === "passport_photo" && d.mime_type.startsWith("image/"));
+  const kyc = rows.find((d) => d.document_type === "kyc_form");
+
+  const [photoUrl, signatures] = await Promise.all([
+    photo
+      ? supabase.storage.from("member-documents").createSignedUrl(photo.storage_path, 300).then((r) => r.data?.signedUrl ?? null)
+      : Promise.resolve(null),
+    kyc ? signaturesFor("member_document_id", [kyc.id]).then((m) => m.get(kyc.id) ?? []) : Promise.resolve([]),
+  ]);
+
+  const customerSig = signatures.filter((s) => s.signer_role === "member").at(-1);
+  const officerSig = signatures.filter((s) => s.signer_role === "staff").at(-1);
+  const { data: names } = await supabase.rpc("staff_display_names", { p_ids: [member.created_by] });
+  const preparedBy = ((names ?? []) as { id: string; full_name: string }[])[0]?.full_name ?? null;
+
+  const customer: KycSignature = {
+    name: customerSig?.signer_name ?? null,
+    date: customerSig?.signed_at ?? null,
+    imageUrl: customerSig?.url ?? null,
+  };
+  const officer: KycSignature = officerSig
+    ? { name: officerSig.signer_name, date: officerSig.signed_at, imageUrl: officerSig.url }
+    : { name: preparedBy, date: null, imageUrl: null };
+
+  return { member, photoUrl, customer, officer, hasKycUpload: Boolean(kyc) };
 }
