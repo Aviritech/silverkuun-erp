@@ -22,6 +22,7 @@ import {
   logTopUpSchema,
   marketerReviewSchema,
   memberSchema,
+  memberRow,
   payDayChangeSchema,
   planSchema,
   returnSchema,
@@ -35,31 +36,7 @@ import { formFile } from "@/lib/uploads/server";
 
 export type { ActionState };
 
-const MEMBER_FIELDS = [
-  "branch_id",
-  "title",
-  "first_name",
-  "middle_name",
-  "last_name",
-  "date_of_birth",
-  "gender",
-  "phone",
-  "email",
-  "address",
-  "address_city",
-  "address_lga",
-  "address_state",
-  "address_landmark",
-  "nin",
-  "id_type",
-  "id_number",
-  "next_of_kin_name",
-  "next_of_kin_phone",
-  "next_of_kin_relationship",
-  "bank_code",
-  "bank_name",
-  "bank_account_no",
-] as const;
+const MEMBER_FIELDS = Object.keys(memberSchema.shape);
 
 /** A coded bank takes its name from the CBN list in the database; a bank without a code is entered by name. */
 function bankProblem(v: {
@@ -103,7 +80,7 @@ export async function createMember(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("members")
-    .insert(withBank(parsed.data))
+    .insert(memberRow(withBank(parsed.data)))
     .select("id")
     .single();
   if (error) return { error: friendlyDbError(error) };
@@ -133,7 +110,7 @@ export async function updateMember(
     .maybeSingle();
   if (!current) return { error: "Member not found." };
 
-  let update: Record<string, unknown> = withBank(parsed.data);
+  let update: Record<string, unknown> = memberRow(withBank(parsed.data));
   if (current.status === "approved") {
     const reason = amendmentSchema.safeParse({
       amendment_reason: formData.get("amendment_reason") ?? "",

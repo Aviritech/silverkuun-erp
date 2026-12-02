@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, contributionSchema, fieldErrors, memberSchema, planSchema } from "./schemas";
+import { addMonths, contributionSchema, fieldErrors, memberRow, memberSchema, planSchema } from "./schemas";
 
 const validMember = {
   branch_id: "20000000-0000-4000-8000-000000000001",
@@ -17,11 +17,45 @@ const validMember = {
   address_state: "Lagos",
   address_landmark: "",
   nin: "12345678901",
-  id_type: "national_id",
-  id_number: "A123",
-  next_of_kin_name: "",
+  marital_status: "",
+  address_street_number: "",
+  nationality: "",
+  business_address: "",
+  telephone: "",
+  mother_maiden_name: "",
+  place_of_birth: "",
+  religion: "",
+  place_of_worship: "",
+  state_of_origin: "",
+  lga_of_origin: "",
+  drivers_licence_no: "",
+  passport_no: "",
+  pencom_pin: "",
+  tax_id: "",
+  other_id: "",
+  residence_status: "",
+  occupation: "",
+  business_category: "",
+  business_sector: "",
+  statutory_information: "",
+  employment_status: "",
+  employer_name: "",
+  employer_address: "",
+  employer_country: "",
+  employer_state: "",
+  employer_lga: "",
+  spouse_surname: "",
+  spouse_first_name: "",
+  spouse_other_name: "",
+  next_of_kin_surname: "",
+  next_of_kin_first_name: "",
+  next_of_kin_other_name: "",
+  next_of_kin_address: "",
+  next_of_kin_gender: "",
+  next_of_kin_telephone: "",
   next_of_kin_phone: "",
   next_of_kin_relationship: "",
+  next_of_kin_occupation: "",
   bank_code: "",
   bank_name: "",
   bank_account_no: "",
@@ -55,10 +89,42 @@ describe("memberSchema", () => {
     expect(ok.address_state).toBe("Lagos");
   });
 
+  it("takes the KYC form's tick boxes and rejects anything else", () => {
+    const ok = memberSchema.parse({ ...validMember, marital_status: "widowed", employment_status: "private_sector", residence_status: "tenant" });
+    expect(ok.marital_status).toBe("widowed");
+    expect(ok.employment_status).toBe("private_sector");
+    expect(memberSchema.safeParse({ ...validMember, marital_status: "engaged" }).success).toBe(false);
+    expect(memberSchema.safeParse({ ...validMember, telephone: "123" }).success).toBe(false);
+  });
+
   it("explains an invalid NIN", () => {
     const result = memberSchema.safeParse({ ...validMember, nin: "123" });
     expect(result.success).toBe(false);
     if (!result.success) expect(fieldErrors(result.error).nin).toBe("A NIN is 11 digits");
+  });
+});
+
+describe("memberRow", () => {
+  const base = memberSchema.parse(validMember);
+
+  it("uses the national ID card when no other ID is given", () => {
+    const row = memberRow(base);
+    expect(row.id_type).toBe("national_id");
+    expect(row.id_number).toBe("12345678901");
+    expect(row.next_of_kin_name).toBeNull();
+  });
+
+  it("prefers the driver's licence, then the passport", () => {
+    expect(memberRow({ ...base, drivers_licence_no: "DKA26100AA13", passport_no: "A0001" })).toMatchObject({
+      id_type: "drivers_licence",
+      id_number: "DKA26100AA13",
+    });
+    expect(memberRow({ ...base, passport_no: "A0001" })).toMatchObject({ id_type: "international_passport", id_number: "A0001" });
+  });
+
+  it("joins the next of kin's names into their full name", () => {
+    const row = memberRow({ ...base, next_of_kin_surname: "Olaiya", next_of_kin_first_name: "Olamide", next_of_kin_other_name: "Declan" });
+    expect(row.next_of_kin_name).toBe("Olamide Declan Olaiya");
   });
 });
 

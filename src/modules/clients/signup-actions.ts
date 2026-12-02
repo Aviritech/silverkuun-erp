@@ -5,6 +5,7 @@ import type { ActionState } from "@/lib/action-state";
 import { serviceClient } from "@/lib/supabase/admin";
 import { fieldErrors } from "@/modules/administration/schemas";
 import { CLIENT_DOCUMENTS, looksLike, SIGNUP_BUCKET, SIGNUP_MAX_BYTES, type ClientDocument } from "./constants";
+import { memberRow } from "@/modules/administration/schemas";
 import { signupSchema, uploadedSchema, uploadRequestSchema } from "./schemas";
 import { clientIp, openFixLink, openLink, withinLimit } from "./signup";
 import { hashSignupToken } from "./tokens";
@@ -110,7 +111,7 @@ function parseClientForm(formData: FormData): ParsedForm {
   if (hasBank && !v.bank_account_no) return { errors: { fieldErrors: { bank_account_no: "Enter the 10-digit account number" } } };
   if (!hasBank && v.bank_account_no) return { errors: { fieldErrors: { bank_code: "Choose the bank" } } };
   const { consent: _consent, ...member } = v;
-  return { member: { ...member, bank_name: member.bank_code ? null : member.bank_name } };
+  return { member: memberRow({ ...member, bank_name: member.bank_code ? null : member.bank_name }) };
 }
 
 /** Turns a refused save into what the client should see. */

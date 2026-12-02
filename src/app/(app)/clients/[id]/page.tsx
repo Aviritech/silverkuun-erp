@@ -5,7 +5,8 @@ import { dbFailure } from "@/lib/db-errors";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { ReturnForm, StaffConfirmForm } from "@/modules/administration/components/forms";
-import { ID_TYPES, MEMBER_STATUSES } from "@/modules/administration/constants";
+import { MEMBER_STATUSES } from "@/modules/administration/constants";
+import { MemberKyc } from "@/modules/administration/components/member-kyc";
 import { fullName, listBranches, type Member } from "@/modules/administration/queries";
 import { confirmClient, returnClient } from "@/modules/clients/actions";
 import { ReturnedSignupCard } from "@/modules/clients/components/returned-signup-card";
@@ -115,22 +116,12 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
         </Card>
       )}
 
-      <Card title="Details">
+      <Card title="KYC form · Customer profile">
+        <MemberKyc member={member} />
+      </Card>
+
+      <Card title="File">
         <dl className="grid gap-4 sm:grid-cols-3">
-          <Detail label="Phone">{member.phone}</Detail>
-          <Detail label="Email">{member.email}</Detail>
-          <Detail label="Date of birth">{member.date_of_birth ? formatDate(member.date_of_birth) : null}</Detail>
-          <Detail label="Address">
-            {[member.address, member.address_city, member.address_lga, member.address_state].filter(Boolean).join(", ")}
-            {member.address_landmark && <span className="block text-xs text-zinc-500">Near {member.address_landmark}</span>}
-          </Detail>
-          <Detail label="Means of ID">
-            {ID_TYPES[member.id_type as keyof typeof ID_TYPES] ?? member.id_type} · {member.id_number}
-          </Detail>
-          <Detail label="NIN">{member.nin}</Detail>
-          <Detail label="Next of kin">
-            {[member.next_of_kin_name, member.next_of_kin_relationship, member.next_of_kin_phone].filter(Boolean).join(" · ")}
-          </Detail>
           <Detail label="Started">{formatDateTime(member.created_at)}</Detail>
           <Detail label="Confirmed by you">{member.marketer_id === staff.id ? formatDateTime(member.marketer_reviewed_at) : null}</Detail>
         </dl>

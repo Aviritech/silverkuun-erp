@@ -30,9 +30,50 @@ export type Member = {
   nin: string;
   id_type: string;
   id_number: string;
+  /** The next of kin's full name, joined from the three name boxes. */
   next_of_kin_name: string | null;
+  /** The next of kin's mobile. */
   next_of_kin_phone: string | null;
   next_of_kin_relationship: string | null;
+  // The rest of Kuun's KYC form.
+  marital_status: "single" | "married" | "divorced" | "widowed" | null;
+  address_street_number: string | null;
+  nationality: string | null;
+  business_address: string | null;
+  /** A landline or second number; the mobile is `phone`. */
+  telephone: string | null;
+  mother_maiden_name: string | null;
+  place_of_birth: string | null;
+  religion: string | null;
+  place_of_worship: string | null;
+  state_of_origin: string | null;
+  lga_of_origin: string | null;
+  drivers_licence_no: string | null;
+  passport_no: string | null;
+  pencom_pin: string | null;
+  tax_id: string | null;
+  other_id: string | null;
+  residence_status: "tenant" | "owner" | null;
+  occupation: string | null;
+  business_category: string | null;
+  business_sector: string | null;
+  statutory_information: string | null;
+  employment_status: "unemployed" | "civil_servant" | "self_employed" | "private_sector" | "others" | null;
+  employer_name: string | null;
+  employer_address: string | null;
+  employer_country: string | null;
+  employer_state: string | null;
+  employer_lga: string | null;
+  spouse_surname: string | null;
+  spouse_first_name: string | null;
+  spouse_other_name: string | null;
+  next_of_kin_surname: string | null;
+  next_of_kin_first_name: string | null;
+  next_of_kin_other_name: string | null;
+  next_of_kin_address: string | null;
+  next_of_kin_gender: "female" | "male" | null;
+  next_of_kin_telephone: string | null;
+  next_of_kin_occupation: string | null;
   /** Where monthly interest is paid. bank_code is null for a bank without a CBN code. */
   bank_code: string | null;
   bank_name: string | null;

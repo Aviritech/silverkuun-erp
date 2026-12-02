@@ -32,6 +32,7 @@ import { signMemberDocument } from "@/modules/signatures/actions";
 import { ESignForm } from "@/modules/signatures/components/e-sign-form";
 import { SignatureList } from "@/modules/signatures/components/signature-list";
 import { ApprovalForm } from "@/modules/administration/components/approval-form";
+import { MemberKyc } from "@/modules/administration/components/member-kyc";
 import {
   ContributionForm,
   IssueForm,
@@ -48,7 +49,6 @@ import {
   CONTRIBUTION_KINDS,
   DOCUMENT_TYPES,
   FREQUENCIES,
-  ID_TYPES,
   ISSUE_CHANNELS,
   ISSUED_DOCUMENT_TYPES,
   MEMBER_STATUSES,
@@ -463,30 +463,20 @@ export default async function MemberPage({
             </Card>
           )}
 
-          {/* Details */}
-          <Card title="Member details">
+          {/* Details, as Kuun's KYC form lays them out */}
+          <Card
+            title="KYC form · Customer profile"
+            actions={
+              <ButtonLink href={`/letters/members/${member.id}/kyc`} variant="secondary">
+                Print KYC form
+              </ButtonLink>
+            }
+          >
+            <MemberKyc member={member} />
+          </Card>
+
+          <Card title="File">
             <dl className="grid gap-4 sm:grid-cols-3">
-              <Detail label="Phone">{member.phone}</Detail>
-              <Detail label="Email">{member.email}</Detail>
-              <Detail label="Date of birth">{formatDate(member.date_of_birth)}</Detail>
-              <Detail label="Address">
-                {member.address}
-                {(member.address_city || member.address_lga || member.address_state) && (
-                  <span className="block">
-                    {[member.address_city, member.address_lga && `${member.address_lga} LGA`, member.address_state]
-                      .filter(Boolean)
-                      .join(", ")}
-                  </span>
-                )}
-                {member.address_landmark && <span className="block text-xs text-zinc-500">Landmark: {member.address_landmark}</span>}
-              </Detail>
-              <Detail label="NIN">{member.nin}</Detail>
-              <Detail label="Means of ID">
-                {ID_TYPES[member.id_type as keyof typeof ID_TYPES]} · {member.id_number}
-              </Detail>
-              <Detail label="Next of kin">
-                {[member.next_of_kin_name, member.next_of_kin_relationship, member.next_of_kin_phone].filter(Boolean).join(" · ")}
-              </Detail>
               <Detail label="Interest paid to">
                 {member.bank_account_no &&
                   `${member.bank_name}${member.bank_code ? ` (${member.bank_code})` : ""} · ${member.bank_account_no}`}

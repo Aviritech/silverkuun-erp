@@ -48,6 +48,28 @@ export const ID_TYPES = {
   voters_card: "Voter's card",
 } as const;
 
+/** The boxes on Kuun's KYC form. Mirror the members table's checks. */
+export const TITLES = ["Mr", "Mrs", "Miss"] as const;
+
+export const MARITAL_STATUSES = {
+  single: "Single",
+  married: "Married",
+  divorced: "Divorced",
+  widowed: "Widowed",
+} as const;
+
+export const RESIDENCE_STATUSES = { tenant: "Tenant", owner: "Owner" } as const;
+
+export const EMPLOYMENT_STATUSES = {
+  unemployed: "Unemployed",
+  civil_servant: "Civil servant",
+  self_employed: "Self employed",
+  private_sector: "Private sector",
+  others: "Others",
+} as const;
+
+export const GENDERS = { male: "Male", female: "Female" } as const;
+
 /** Nigeria's 36 states and the FCT, for member addresses. */
 export const NIGERIAN_STATES = [
   "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo",
