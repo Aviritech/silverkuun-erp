@@ -131,12 +131,18 @@ export type Plan = {
   start_date: string;
   maturity_date: string;
   status: string;
-  /** Annual interest rate (%), fixed from the plan type when the plan was opened. Letters quote it a month (/ 12). */
+  /** Annual interest rate (%), from the plan type when the plan was opened, or a special rate the CEO approved. Letters quote it a month (/ 12). */
   interest_rate: string;
+  /** The approved special rate request that set interest_rate, if any. */
+  special_rate_request_id: string | null;
+  /** The matured plan this one was rolled over from, if any. */
+  rolled_over_from: string | null;
   /** True when dividends build up and are paid with the principal at maturity (Target savings), not monthly. */
   dividends_at_maturity: boolean;
   /** Day of the month this plan's interest is paid (the last day in shorter months); null for plans paid at maturity. */
   interest_pay_day: number | null;
+  /** The liquidation whose remaining savings opened this plan, if any. */
+  from_liquidation_id: string | null;
   /** Why the pay day was last changed after the plan was opened. */
   pay_day_change_reason: string | null;
 };
@@ -179,15 +185,16 @@ export type PlanProgress = {
 
 export type Contribution = {
   id: string;
+  member_id: string;
   member_plan_id: string;
-  kind: "scheduled" | "top_up" | "reversal" | "loan_penalty";
+  kind: "scheduled" | "top_up" | "reversal" | "loan_penalty" | "loan_deduction" | "plan_transfer";
   amount: string;
   paid_on: string;
   payment_method: string;
   reference: string | null;
   notes: string | null;
   reverses_id: string | null;
-  /** Null for a late fee the daily job took from savings. */
+  /** Null for an entry the nightly job made (a late fee or loan repayment taken from savings). */
   recorded_by: string | null;
   recorded_at: string;
   verified_by: string | null;
@@ -216,7 +223,7 @@ export async function getMemberBundle(memberId: string) {
   if (error) throw dbFailure(error);
   if (!member) return null;
 
-  const [documents, plans, totals, contributions, plansCatalog, progress] = await Promise.all([
+  const [documents, plans, totals, contributions, plansCatalog, progress, confirmed] = await Promise.all([
     supabase.from("member_documents").select("*").eq("member_id", memberId).order("uploaded_at"),
     supabase.from("member_plans").select("*").eq("member_id", memberId).order("start_date"),
     supabase.from("member_plan_totals").select("*").eq("member_id", memberId),
@@ -230,8 +237,9 @@ export async function getMemberBundle(memberId: string) {
       .from("plan_progress")
       .select("plan_id, installments_due, expected_to_date, scheduled_paid, outstanding, last_paid_on, days_to_maturity")
       .eq("member_id", memberId),
+    supabase.rpc("member_confirmed_contributions", { p_member_id: memberId }),
   ]);
-  for (const r of [documents, plans, totals, contributions, plansCatalog, progress]) if (r.error) throw dbFailure(r.error);
+  for (const r of [documents, plans, totals, contributions, plansCatalog, progress, confirmed]) if (r.error) throw dbFailure(r.error);
 
   // Dividends built up so far on plans that pay them at maturity, to show what the member will get at the end.
   const atMaturity = ((plans.data ?? []) as Plan[]).filter((p) => p.dividends_at_maturity);
@@ -275,6 +283,8 @@ export async function getMemberBundle(memberId: string) {
     totals: new Map(((totals.data ?? []) as PlanTotals[]).map((t) => [t.member_plan_id, t])),
     progress: new Map(((progress.data ?? []) as PlanProgress[]).map((p) => [p.plan_id, p])),
     contributions: (contributions.data ?? []) as Contribution[],
+    /** Entries whose receipt Accounts has confirmed and posted. */
+    confirmedContributions: new Set(((confirmed.data ?? []) as { contribution_id: string }[]).map((r) => r.contribution_id)),
     accruedDividends: new Map(atMaturity.map((p, i) => [p.id, String(accrued[i].data ?? 0)])),
     planTypes: (plansCatalog.data ?? []) as PlanType[],
     staffName: (id: string | null) => (id ? (staffNames.get(id) ?? "Another staff member") : "—"),
@@ -322,7 +332,33 @@ export type Liquidation = {
   payment_txn_no: string | null;
   payment_status: string | null;
   paid_at: string | null;
+  /** The plan's verified savings now. */
+  current_savings: string;
+  /** A part payout's instructions for the new plan the rest moves into (null when the whole savings are paid). */
+  new_plan_type: string | null;
+  new_plan_name: string | null;
+  new_contribution_amount: string | null;
+  new_contribution_frequency: string | null;
+  new_tenure_months: number | null;
+  new_interest_pay_day: number | null;
+  /** Annual rate (%) of the new plan's type. */
+  new_plan_rate: string | null;
+  /** Set when the payout posts: what moved, and the plan it moved into. */
+  rollover_amount: string | null;
+  new_member_plan_id: string | null;
 };
+
+/** Active plan types, for choosing a plan (as on the member's Plans tab). */
+export async function listPlanTypes(): Promise<PlanType[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("plan_types")
+    .select("code, name, description, interest_rate, tenure_months, min_amount, max_amount, dividends_at_maturity")
+    .eq("is_active", true)
+    .order("sort_order");
+  if (error) throw dbFailure(error);
+  return (data ?? []) as PlanType[];
+}
 
 /** Liquidation requests in the caller's branches, newest first, with names (Operations and Accounts both use it). */
 export async function listLiquidations(statuses?: string[]): Promise<Liquidation[]> {
@@ -330,6 +366,78 @@ export async function listLiquidations(statuses?: string[]): Promise<Liquidation
   const { data, error } = await supabase.rpc("liquidation_requests", { p_status: statuses ?? null });
   if (error) throw dbFailure(error);
   return data as Liquidation[];
+}
+
+export type PlanRateStage = "branch_manager" | "head_of_operations" | "regional_manager" | "bdm" | "ceo";
+
+export type PlanRateRequest = {
+  id: string;
+  request_no: string;
+  branch_id: string;
+  branch_name: string;
+  member_id: string;
+  member_name: string;
+  membership_no: string | null;
+  member_plan_id: string;
+  plan_name: string;
+  /** Annual rates (%), as plans store them. */
+  current_rate: string;
+  requested_rate: string;
+  reason: string;
+  status: "pending" | "approved" | "declined" | "cancelled";
+  stage: PlanRateStage | null;
+  requested_by: string;
+  requested_by_name: string;
+  requested_at: string;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  close_note: string | null;
+  approvals: { stage: PlanRateStage; by: string; by_id: string; at: string; note: string | null }[];
+};
+
+/** Special plan rate requests in the caller's branches, newest first. */
+export async function listPlanRateRequests(): Promise<PlanRateRequest[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("plan_rate_request_list");
+  if (error) throw dbFailure(error);
+  return data as PlanRateRequest[];
+}
+
+export type PlanRollover = {
+  id: string;
+  rollover_no: string;
+  branch_id: string;
+  branch_name: string;
+  member_id: string;
+  member_name: string;
+  membership_no: string | null;
+  member_plan_id: string;
+  plan_name: string;
+  maturity_date: string;
+  dividends_at_maturity: boolean;
+  tenure_months: number;
+  include_earnings: boolean;
+  note: string | null;
+  status: "pending" | "approved" | "declined" | "cancelled";
+  requested_by: string;
+  requested_by_name: string;
+  requested_at: string;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  /** Verified savings and dividends to maturity: as they stand while pending, as moved once approved. */
+  capital: string;
+  earnings: string;
+  new_plan_id: string | null;
+  payout_txn_no: string | null;
+};
+
+/** Roll-overs of matured plans in the caller's branches, newest first. */
+export async function listPlanRollovers(): Promise<PlanRollover[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("plan_rollover_list");
+  if (error) throw dbFailure(error);
+  return data as PlanRollover[];
 }
 
 /** A receipt or payment Accounts recorded for a member (from member_money_history; needs members.full_view). */

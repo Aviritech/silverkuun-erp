@@ -27,7 +27,9 @@ import {
   planSchema,
   returnSchema,
   reversalSchema,
+  rolloverSchema,
   sendToStaffSchema,
+  specialRateSchema,
   targetSchema,
 } from "./schemas";
 import { formFile } from "@/lib/uploads/server";
@@ -572,7 +574,19 @@ export async function saveBranchTarget(
 // Liquidation of a member's savings: Operations requests, the Branch Manager approves, Accounts pays.
 // ---------------------------------------------------------------------------
 
-const LIQUIDATION_FIELDS = ["amount", "beneficiary_account_name", "bank_code", "bank_name", "bank_account_no", "note"] as const;
+const LIQUIDATION_FIELDS = [
+  "amount",
+  "beneficiary_account_name",
+  "bank_code",
+  "bank_name",
+  "bank_account_no",
+  "note",
+  "new_plan_type",
+  "new_contribution_amount",
+  "new_contribution_frequency",
+  "new_tenure_months",
+  "new_interest_pay_day",
+] as const;
 
 function liquidationDone() {
   revalidatePath("/administration", "layout");
@@ -601,6 +615,16 @@ export async function requestLiquidation(
     p_bank_name: v.bank_code ? null : v.bank_name,
     p_account_no: v.bank_account_no,
     p_note: v.note,
+    // Only a part payout carries a new plan; the database asks for one when the amount is below the savings.
+    p_new_plan: v.new_plan_type
+      ? {
+          plan_type: v.new_plan_type,
+          contribution_amount: v.new_contribution_amount,
+          contribution_frequency: v.new_contribution_frequency ?? "one_off",
+          tenure_months: v.new_tenure_months,
+          interest_pay_day: v.new_interest_pay_day,
+        }
+      : null,
   });
   if (error) return { error: friendlyDbError(error) };
   return liquidationDone();
@@ -646,16 +670,119 @@ export async function cancelLiquidation(liquidationId: string, _prev: ActionStat
 }
 
 // ---------------------------------------------------------------------------
-// Top ups from Accounts: the branch logs each one against the member's plan, or sends it back.
+// Special rate on one plan: officer, Branch Manager, Head of Operations, Regional Manager, BDM, then the CEO.
+// ---------------------------------------------------------------------------
+
+function specialRateDone() {
+  revalidatePath("/administration", "layout");
+  return { ok: true };
+}
+
+export async function requestPlanRate(planId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = specialRateSchema.safeParse(formObject(formData, ["monthly_rate", "reason"]));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("request_plan_rate", {
+    p_plan_id: planId,
+    p_monthly_rate: parsed.data.monthly_rate,
+    p_reason: parsed.data.reason,
+  });
+  if (error) return { error: friendlyDbError(error) };
+  return specialRateDone();
+}
+
+/** The person at the current step approves (optional note) or declines (reason required). */
+export async function decidePlanRate(id: string, approve: boolean, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = approve
+    ? marketerReviewSchema.safeParse({ note: formData.get("note") ?? "" })
+    : returnSchema.safeParse({ reason: formData.get("reason") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const note = "note" in parsed.data ? parsed.data.note : parsed.data.reason;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("decide_plan_rate", { p_id: id, p_approve: approve, p_note: note });
+  if (error) return { error: friendlyDbError(error) };
+  return specialRateDone();
+}
+
+export async function cancelPlanRate(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = returnSchema.safeParse({ reason: formData.get("reason") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_plan_rate", { p_id: id, p_note: parsed.data.reason });
+  if (error) return { error: friendlyDbError(error) };
+  return specialRateDone();
+}
+
+// ---------------------------------------------------------------------------
+// Roll-over of a matured plan: Operations asks, the Branch Manager approves and the capital moves to a new plan.
+// ---------------------------------------------------------------------------
+
+export async function requestRollover(planId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = rolloverSchema.safeParse({
+    tenure_months: formData.get("tenure_months") ?? "",
+    include_earnings: formData.get("include_earnings") ?? "capital",
+    note: formData.get("note") ?? "",
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("request_plan_rollover", {
+    p_plan_id: planId,
+    p_tenure_months: parsed.data.tenure_months,
+    p_include_earnings: parsed.data.include_earnings,
+    p_note: parsed.data.note,
+  });
+  if (error) return { error: friendlyDbError(error) };
+  return liquidationDone();
+}
+
+export async function decideRollover(id: string, approve: boolean, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = approve
+    ? marketerReviewSchema.safeParse({ note: formData.get("note") ?? "" })
+    : returnSchema.safeParse({ reason: formData.get("reason") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const note = "note" in parsed.data ? parsed.data.note : parsed.data.reason;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("decide_plan_rollover", { p_id: id, p_approve: approve, p_note: note });
+  if (error) return { error: friendlyDbError(error) };
+  revalidatePath("/accounts", "layout");
+  return liquidationDone();
+}
+
+export async function cancelRollover(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const parsed = returnSchema.safeParse({ reason: formData.get("reason") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_plan_rollover", { p_id: id, p_note: parsed.data.reason });
+  if (error) return { error: friendlyDbError(error) };
+  return liquidationDone();
+}
+
+// ---------------------------------------------------------------------------
+// Inflows from Accounts: the branch logs each one against the member's plan, or sends it back.
 // ---------------------------------------------------------------------------
 
 export async function logTopUp(topUpId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireModule(administrationModule);
-  const parsed = logTopUpSchema.safeParse({ member_plan_id: formData.get("member_plan_id") ?? "", note: formData.get("note") ?? "" });
+  const parsed = logTopUpSchema.safeParse({
+    member_plan_id: formData.get("member_plan_id") ?? "",
+    note: formData.get("note") ?? "",
+    inflow_type: formData.get("inflow_type") ?? "",
+  });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const supabase = await createClient();
   const { data, error } = await supabase
-    .rpc("log_top_up", { p_id: topUpId, p_plan_id: parsed.data.member_plan_id, p_note: parsed.data.note })
+    .rpc("log_top_up", {
+      p_id: topUpId,
+      p_plan_id: parsed.data.member_plan_id,
+      p_note: parsed.data.note,
+      p_inflow_type: parsed.data.inflow_type,
+    })
     .single<{ member_id: string }>();
   if (error) return { error: friendlyDbError(error) };
   revalidatePath("/administration", "layout");

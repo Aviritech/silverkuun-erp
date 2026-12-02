@@ -227,6 +227,22 @@ export function addMonths(isoDay: string, months: number): string {
   return target.toISOString().slice(0, 10);
 }
 
+export const rolloverSchema = z.object({
+  tenure_months: z.coerce.number("Choose the new tenure").int().min(1, "Choose the new tenure").max(120, "At most 120 months"),
+  include_earnings: z.enum(["capital", "capital_and_earnings"]).transform((v) => v === "capital_and_earnings"),
+  note: z.string().trim().max(1000, "Keep the note under 1,000 characters"),
+});
+
+/** A special rate on one plan, given a month as the letters quote it. Plans keep at most 100% a year. */
+export const specialRateSchema = z.object({
+  monthly_rate: z.coerce
+    .number("Enter the rate a month")
+    .positive("Enter a rate above zero")
+    .max(8.33, "At most 8.33% a month")
+    .multipleOf(0.0001, "Use at most four decimal places"),
+  reason: z.string().trim().min(5, "Say why this member should have the rate"),
+});
+
 export const payDayChangeSchema = z.object({
   interest_pay_day: z.coerce
     .number("Choose a day")
@@ -238,7 +254,7 @@ export const payDayChangeSchema = z.object({
 
 export const contributionSchema = z.object({
   member_plan_id: z.guid(),
-  // Top-ups come from Accounts and are logged from the branch's top up queue, never recorded here.
+  // Top-ups come from Accounts and are logged from the branch's Inflows from Accounts queue, never recorded here.
   kind: z.enum(["scheduled"], "Top ups come from Accounts"),
   amount: money,
   paid_on: isoDate.refine((d) => d <= new Date().toISOString().slice(0, 10), "Payment date can't be in the future"),
@@ -269,11 +285,27 @@ export const liquidationSchema = z
     bank_name: z.string().trim().max(100).transform((v) => v || null),
     bank_account_no: z.string().trim().regex(/^[0-9]{10}$/, "Enter the 10-digit account number"),
     note: z.string().trim().max(1000, "Keep the note under 1,000 characters"),
+    // A part payout: the new plan the rest of the savings moves into. Left blank when the whole savings are paid; the
+    // database decides whether they're needed and checks them against the plan type.
+    new_plan_type: z.string().trim().transform((v) => v || null),
+    new_contribution_amount: z.preprocess((v) => (v === "" || v == null ? null : v), money.nullable()),
+    new_contribution_frequency: z.string().trim().transform((v) => v || null),
+    new_tenure_months: z.preprocess(
+      (v) => (v === "" || v == null ? null : v),
+      z.coerce.number("Choose a tenure").int("Choose a tenure").min(1, "1 to 120 months").max(120, "1 to 120 months").nullable(),
+    ),
+    new_interest_pay_day: z.preprocess((v) => (v == null ? "" : v), optionalPayDay),
   })
-  .refine((v) => v.bank_code || v.bank_name, { path: ["bank_code"], message: "Choose the bank" });
+  .refine((v) => v.bank_code || v.bank_name, { path: ["bank_code"], message: "Choose the bank" })
+  .refine((v) => !v.new_plan_type || v.new_contribution_amount, {
+    path: ["new_contribution_amount"],
+    message: "Enter the new plan's amount",
+  })
+  .refine((v) => !v.new_plan_type || v.new_tenure_months, { path: ["new_tenure_months"], message: "Choose a tenure" });
 
-/** The branch officer logs a top up Accounts sent against one of the member's plans. */
+/** The branch officer logs an inflow Accounts sent against one of the member's plans. */
 export const logTopUpSchema = z.object({
   member_plan_id: z.guid("Choose the member's savings plan"),
   note: z.string().trim().max(1000, "Keep the note under 1,000 characters"),
+  inflow_type: z.enum(["contribution", "top_up"], "Say what the money is for"),
 });
