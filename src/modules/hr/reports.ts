@@ -873,6 +873,81 @@ const commissionSummary: ReportDefinition = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// Disciplinary
+// ---------------------------------------------------------------------------
+
+const disciplinaryConclusions: ReportDefinition = {
+  key: "disciplinary-conclusions",
+  title: "Disciplinary conclusions",
+  description: "Every case concluded in the period: the hearing, outcome and conclusion, the committee and its recommendations.",
+  basePath: "/hr",
+  permission: "hr.read",
+  dates: "period",
+  branchFilter: true,
+  async run(supabase, f) {
+    type CaseRow = {
+      id: string;
+      employee_name: string;
+      employee_no: string;
+      department_code: string;
+      branch_id: string;
+      title: string;
+      hearing_at: string | null;
+      venue: string | null;
+      outcome: string | null;
+      conclusion: string;
+      concluded_by_name: string | null;
+      concluded_at: string;
+      committee: string | null;
+      recommendations: string | null;
+    };
+    const [{ branches, departments }, cases] = await Promise.all([
+      lookups(supabase),
+      supabase.rpc("disciplinary_conclusions", { p_from: f.from, p_to: nextDay(f.to) }),
+    ]);
+    if (cases.error) throw dbFailure(cases.error);
+    const inScope = branchMatcher(f, branches);
+    const rows: Row[] = (cases.data as CaseRow[])
+      .filter((c) => inScope(c.branch_id))
+      .map((c) => ({
+        name: c.employee_name,
+        _href: `/hr/disciplinary/${c.id}`,
+        employee_no: c.employee_no,
+        department: departments.get(c.department_code) ?? c.department_code,
+        branch: branches.get(c.branch_id)?.name,
+        case: c.title,
+        hearing: c.hearing_at,
+        venue: c.venue,
+        outcome: c.outcome,
+        conclusion: c.conclusion,
+        concluded_by: c.concluded_by_name,
+        concluded: c.concluded_at,
+        committee: c.committee,
+        recommendations: c.recommendations,
+      }));
+    return {
+      columns: [
+        { key: "name", label: "Staff" },
+        { key: "employee_no", label: "Employee no." },
+        { key: "department", label: "Department" },
+        { key: "branch", label: "Branch" },
+        { key: "case", label: "Case" },
+        { key: "hearing", label: "Hearing", kind: "datetime" },
+        { key: "venue", label: "Venue" },
+        { key: "outcome", label: "Outcome" },
+        { key: "conclusion", label: "Conclusion" },
+        { key: "concluded_by", label: "Concluded by" },
+        { key: "concluded", label: "Concluded", kind: "datetime" },
+        { key: "committee", label: "Committee members" },
+        { key: "recommendations", label: "Recommendations" },
+      ],
+      rows,
+      notes: ["Cases are listed by the date they were concluded. Cases about you are left out."],
+    };
+  },
+};
+
 export const hrReports: ReportDefinition[] = [
   staffRegister,
   headcount,
@@ -883,4 +958,5 @@ export const hrReports: ReportDefinition[] = [
   statutoryDeductions,
   trainingRegister,
   commissionSummary,
+  disciplinaryConclusions,
 ];

@@ -17,6 +17,12 @@ const SETTINGS = [
     permission: "hr.read",
   },
   {
+    href: "/hr/settings/query-types",
+    title: "Query types",
+    description: "The kinds of query HR issues, and which of them deduct pay.",
+    permission: "hr.read",
+  },
+  {
     href: "/hr/payroll/settings",
     title: "Tax and pension",
     description: "PAYE bands, pension, NHF and rent relief rates, each from the month they start.",
