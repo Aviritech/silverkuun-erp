@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
+import { siteOrigin } from "@/lib/site";
 import type { ActionState } from "@/lib/action-state";
 import { getCurrentStaff } from "@/lib/auth/session";
 import { friendlyDbError } from "@/lib/db-errors";
@@ -11,14 +11,6 @@ import { fixLinkSchema, linkSchema } from "./schemas";
 import { hashSignupToken, newSignupToken } from "./tokens";
 
 /** Where the app is served: the configured site address, or the address this request came in on. */
-async function siteOrigin(): Promise<string> {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
-  if (configured) return configured;
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}
 
 /** Any staff member creates a one-time sign-up link. The link is shown once; only its hash is kept. */
 export async function createSignupLink(_prev: ActionState, formData: FormData): Promise<ActionState> {
