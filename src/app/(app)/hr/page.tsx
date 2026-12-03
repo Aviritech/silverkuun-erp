@@ -7,6 +7,7 @@ import { dbFailure } from "@/lib/db-errors";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { CONTRACT_TYPES, EMPLOYEE_STATUSES, WATCH_DAYS, type ContractType, type EmployeeStatus } from "@/modules/hr/constants";
+import { HrAnalytics } from "@/modules/hr/analytics/section";
 import { hrModule } from "@/modules/hr/module";
 
 type Row = { id: string; first_name: string; last_name: string; employee_no: string };
@@ -101,7 +102,7 @@ export default async function HrOverviewPage() {
       <PageHeader
         eyebrow={workspaceEyebrow("HR/Admin")}
         title={`${greeting()}, ${firstName(staff.fullName)}`}
-        description="Who works here, and what needs attention in the next 30 days."
+        description="Who works here, what needs attention in the next 30 days, and how the workforce is changing."
         actions={staff.permissions.has("hr.manage") && <ButtonLink href="/hr/employees/new">New employee</ButtonLink>}
       />
 
@@ -184,6 +185,8 @@ export default async function HrOverviewPage() {
           )}
         </Card>
       </div>
+
+      <HrAnalytics permissions={staff.permissions} today={today} />
     </div>
   );
 }
