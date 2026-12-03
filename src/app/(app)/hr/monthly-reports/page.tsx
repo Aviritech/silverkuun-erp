@@ -14,6 +14,7 @@ import { listDepartments } from "@/modules/hr/queries";
 export default async function MonthlyReportsPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const staff = await requireModule(hrModule);
   if (!staff.permissions.has("hr.read") && !staff.permissions.has("performance.review")) notFound();
+  const canReview = staff.permissions.has("hr.manage") || staff.permissions.has("performance.review");
   const { month: requested } = await searchParams;
   const thisMonth = monthOf();
   const month = requested && /^\d{4}-\d{2}$/.test(requested) && requested <= thisMonth ? requested : thisMonth;
@@ -83,7 +84,7 @@ export default async function MonthlyReportsPage({ searchParams }: { searchParam
                       </p>
                       {r.summary && <p className="mt-1 whitespace-pre-wrap text-zinc-700">{r.summary}</p>}
                     </div>
-                    {!p.is_me && <ReviewForm action={reviewMonthlyReport.bind(null, r.id)} existing={r.review_comment} />}
+                    {canReview && !p.is_me && <ReviewForm action={reviewMonthlyReport.bind(null, r.id)} existing={r.review_comment} />}
                   </div>
                   {r.review_comment && (
                     <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">

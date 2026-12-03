@@ -59,22 +59,23 @@ grant execute on function public.organogram(uuid) to authenticated;
 -- ===========================================================================
 
 -- A random salt made once per database, so the hashed IPs in the log can't be reversed by hashing every IPv4 address.
-create table app.staff_verification_salt (
+create table if not exists app.staff_verification_salt (
   only_one boolean primary key default true check (only_one),
   salt text not null
 );
-insert into app.staff_verification_salt (salt) values (encode(sha256(convert_to(gen_random_uuid()::text || clock_timestamp()::text, 'UTF8')), 'hex'));
+insert into app.staff_verification_salt (salt) values (encode(sha256(convert_to(gen_random_uuid()::text || clock_timestamp()::text, 'UTF8')), 'hex'))
+on conflict do nothing;
 revoke all on app.staff_verification_salt from public, anon, authenticated;
 alter table app.staff_verification_salt enable row level security;
 
 -- One row per lookup that was answered. Not audited: it is itself a log, written only by verify_staff.
-create table app.staff_verification_lookups (
+create table if not exists app.staff_verification_lookups (
   client_hash text not null check (client_hash ~ '^[0-9a-f]{64}$'),
   outcome text not null check (outcome in ('found', 'former', 'ambiguous', 'not_found')),
   at timestamptz not null default now()
 );
-create index staff_verification_lookups_client_idx on app.staff_verification_lookups (client_hash, at desc);
-create index staff_verification_lookups_at_idx on app.staff_verification_lookups (at);
+create index if not exists staff_verification_lookups_client_idx on app.staff_verification_lookups (client_hash, at desc);
+create index if not exists staff_verification_lookups_at_idx on app.staff_verification_lookups (at);
 revoke all on app.staff_verification_lookups from public, anon, authenticated;
 alter table app.staff_verification_lookups enable row level security;
 

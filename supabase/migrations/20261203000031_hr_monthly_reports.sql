@@ -174,6 +174,11 @@ begin
   if not found or not app.can_review_monthly_reports_of(v_row.employee_id) then
     raise exception 'report not found' using errcode = 'no_data_found';
   end if;
+  -- Internal auditors read reports (hr.read) but stay read-only: reviewing needs hr.manage or performance.review.
+  if not (app.has_branch_permission('hr.manage', app.employee_branch(v_row.employee_id))
+          or app.has_branch_permission('performance.review', app.employee_branch(v_row.employee_id))) then
+    raise exception 'you can read this report but not review it' using errcode = 'insufficient_privilege';
+  end if;
   if app.is_own_employee_record(v_row.employee_id) then
     raise exception 'you can''t review your own report' using errcode = 'insufficient_privilege';
   end if;

@@ -27,7 +27,7 @@
 -- Query types
 -- ---------------------------------------------------------------------------
 
-create table public.query_types (
+create table if not exists public.query_types (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(trim(name)) between 1 and 100),
   description text check (description is null or length(description) <= 500),
@@ -37,7 +37,7 @@ create table public.query_types (
   created_at timestamptz not null default now(),
   constraint query_types_default_only_when_deducting check (deducts_pay or default_deduction_amount is null)
 );
-create unique index query_types_name_idx on public.query_types (lower(trim(name)));
+create unique index if not exists query_types_name_idx on public.query_types (lower(trim(name)));
 
 -- The old HR system's starting list.
 insert into public.query_types (name, description, deducts_pay) values
@@ -46,7 +46,8 @@ insert into public.query_types (name, description, deducts_pay) values
   ('Misconduct', 'Behaviour that breaches company policy', false),
   ('Insubordination', 'Refusing a reasonable instruction', false),
   ('Negligence', 'Carelessness that causes loss or risk', false),
-  ('Poor Performance', 'Repeatedly missing expected standards', false);
+  ('Poor Performance', 'Repeatedly missing expected standards', false)
+on conflict do nothing;
 
 create or replace function app.query_types_guard()
 returns trigger
@@ -68,17 +69,27 @@ begin
 end;
 $$;
 
+drop trigger if exists query_types_guard on public.query_types;
 create trigger query_types_guard
   before insert or update on public.query_types
   for each row execute function app.query_types_guard();
 
-select app.enable_audit('public.query_types');
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.query_types'::regclass) then
+    perform app.enable_audit('public.query_types');
+  end if;
+end;
+$$;
 
 alter table public.query_types enable row level security;
 
+drop policy if exists "staff can read query types" on public.query_types;
 create policy "staff can read query types" on public.query_types for select to authenticated using (true);
+drop policy if exists "hr config adds query types" on public.query_types;
 create policy "hr config adds query types" on public.query_types for insert to authenticated
   with check (app.has_permission('hr.config'));
+drop policy if exists "hr config edits query types" on public.query_types;
 create policy "hr config edits query types" on public.query_types for update to authenticated
   using (app.has_permission('hr.config')) with check (app.has_permission('hr.config'));
 -- No delete policy: public.remove_query_type deletes a type nobody has used, and deactivates one that has been used.
@@ -87,7 +98,7 @@ create policy "hr config edits query types" on public.query_types for update to 
 -- Queries and their supervisors
 -- ---------------------------------------------------------------------------
 
-create table public.staff_queries (
+create table if not exists public.staff_queries (
   id uuid primary key default gen_random_uuid(),
   employee_id uuid not null references public.employees (id) on delete restrict,
   query_type_id uuid not null references public.query_types (id) on delete restrict,
@@ -115,23 +126,23 @@ create table public.staff_queries (
   constraint staff_queries_letter check (letter_path is null or letter_path like employee_id::text || '/%'),
   constraint staff_queries_response_file check (response_path is null or response_path like employee_id::text || '/%')
 );
-create index staff_queries_employee_idx on public.staff_queries (employee_id, issued_at);
-create index staff_queries_status_idx on public.staff_queries (status, issued_at);
-create index staff_queries_deduction_idx on public.staff_queries (deduction_month) where status = 'closed';
+create index if not exists staff_queries_employee_idx on public.staff_queries (employee_id, issued_at);
+create index if not exists staff_queries_status_idx on public.staff_queries (status, issued_at);
+create index if not exists staff_queries_deduction_idx on public.staff_queries (deduction_month) where status = 'closed';
 
 -- People who can follow a query: usually the queried employee's managers. Never the queried employee.
-create table public.staff_query_supervisors (
+create table if not exists public.staff_query_supervisors (
   id uuid primary key default gen_random_uuid(),
   query_id uuid not null references public.staff_queries (id) on delete restrict,
   employee_id uuid not null references public.employees (id) on delete restrict,
   added_at timestamptz not null default now(),
   unique (query_id, employee_id)
 );
-create index staff_query_supervisors_employee_idx on public.staff_query_supervisors (employee_id);
+create index if not exists staff_query_supervisors_employee_idx on public.staff_query_supervisors (employee_id);
 
 -- A payslip deduction remembers the query it came from, so a deduction that has been paid can be locked.
-alter table public.payroll_line_deductions add column staff_query_id uuid references public.staff_queries (id);
-create index payroll_line_deductions_query_idx on public.payroll_line_deductions (staff_query_id) where staff_query_id is not null;
+alter table public.payroll_line_deductions add column if not exists staff_query_id uuid references public.staff_queries (id);
+create index if not exists payroll_line_deductions_query_idx on public.payroll_line_deductions (staff_query_id) where staff_query_id is not null;
 
 -- Refuses a deduction month whose payroll is already on its way to (or past) approval.
 create or replace function app.assert_payroll_month_open(p_month date)
@@ -188,6 +199,7 @@ begin
 end;
 $$;
 
+drop trigger if exists staff_queries_guard on public.staff_queries;
 create trigger staff_queries_guard
   before insert or update or delete on public.staff_queries
   for each row execute function app.staff_queries_guard();
@@ -204,12 +216,25 @@ begin
 end;
 $$;
 
+drop trigger if exists staff_query_supervisors_guard on public.staff_query_supervisors;
 create trigger staff_query_supervisors_guard
   before insert or update or delete on public.staff_query_supervisors
   for each row execute function app.staff_query_supervisors_guard();
 
-select app.enable_audit('public.staff_queries');
-select app.enable_audit('public.staff_query_supervisors');
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.staff_queries'::regclass) then
+    perform app.enable_audit('public.staff_queries');
+  end if;
+end;
+$$;
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.staff_query_supervisors'::regclass) then
+    perform app.enable_audit('public.staff_query_supervisors');
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Who can see a query
@@ -254,12 +279,14 @@ grant execute on function app.can_see_staff_query(uuid) to authenticated;
 alter table public.staff_queries enable row level security;
 alter table public.staff_query_supervisors enable row level security;
 
+drop policy if exists "HR, the employee and supervisors see queries" on public.staff_queries;
 create policy "HR, the employee and supervisors see queries" on public.staff_queries for select to authenticated
   using (
     app.has_branch_permission('hr.read', app.employee_branch(employee_id))
     or app.is_own_employee_record(employee_id)
     or app.is_staff_query_supervisor(id)
   );
+drop policy if exists "people who see the query see its supervisors" on public.staff_query_supervisors;
 create policy "people who see the query see its supervisors" on public.staff_query_supervisors for select to authenticated
   using (app.can_see_staff_query(query_id));
 -- No insert, update or delete policies: the functions below do the writing.

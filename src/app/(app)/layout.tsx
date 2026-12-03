@@ -5,7 +5,7 @@ import { SidebarNav } from "@/components/sidebar-nav";
 import { UsageTracker } from "@/components/usage-tracker";
 import { getCurrentStaff } from "@/lib/auth/session";
 import { myClientsNav } from "@/modules/clients/nav";
-import { myHrNav, speakUpNav } from "@/modules/me/nav";
+import { everyoneNav, myHrNav } from "@/modules/me/nav";
 import { getMyEmployee } from "@/modules/me/queries";
 import { visibleModules } from "@/modules/registry";
 import { signOut } from "../login/actions";
@@ -22,8 +22,8 @@ function initials(name: string) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [staff, employee] = await Promise.all([getCurrentStaff(), getMyEmployee()]);
   const modules = visibleModules(staff.permissions);
-  // Everyone's own HR comes first; staff without an employee record still get "Speak up".
-  const myHr = { department: "me", name: "My HR", nav: employee ? [...myHrNav, speakUpNav] : [speakUpNav] };
+  // Everyone's own HR comes first; staff without an employee record still get policies, payment proofs, the organogram and "Speak up".
+  const myHr = { department: "me", name: "My HR", nav: employee ? [...myHrNav, ...everyoneNav] : everyoneNav };
   // Any staff member can bring in a client, so everyone has their own client list and sign-up links.
   const myClients = { department: "clients", name: "My clients", nav: myClientsNav };
 

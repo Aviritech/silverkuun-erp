@@ -21,7 +21,7 @@
 -- Tables
 -- ---------------------------------------------------------------------------
 
-create table public.disciplinary_cases (
+create table if not exists public.disciplinary_cases (
   id uuid primary key default gen_random_uuid(),
   employee_id uuid not null references public.employees (id) on delete restrict,
   staff_query_id uuid references public.staff_queries (id) on delete restrict,
@@ -38,10 +38,10 @@ create table public.disciplinary_cases (
   created_at timestamptz not null default now(),
   constraint disciplinary_cases_concluded check ((status = 'concluded') = (concluded_at is not null and conclusion is not null))
 );
-create index disciplinary_cases_employee_idx on public.disciplinary_cases (employee_id);
-create index disciplinary_cases_status_idx on public.disciplinary_cases (status, created_at);
+create index if not exists disciplinary_cases_employee_idx on public.disciplinary_cases (employee_id);
+create index if not exists disciplinary_cases_status_idx on public.disciplinary_cases (status, created_at);
 
-create table public.disciplinary_participants (
+create table if not exists public.disciplinary_participants (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references public.disciplinary_cases (id) on delete restrict,
   employee_id uuid not null references public.employees (id) on delete restrict,
@@ -53,10 +53,10 @@ create table public.disciplinary_participants (
   invited_at timestamptz not null default now(),
   unique (case_id, employee_id)
 );
-create unique index disciplinary_participants_one_staff_idx on public.disciplinary_participants (case_id) where role = 'staff';
-create index disciplinary_participants_employee_idx on public.disciplinary_participants (employee_id);
+create unique index if not exists disciplinary_participants_one_staff_idx on public.disciplinary_participants (case_id) where role = 'staff';
+create index if not exists disciplinary_participants_employee_idx on public.disciplinary_participants (employee_id);
 
-create table public.disciplinary_recommendations (
+create table if not exists public.disciplinary_recommendations (
   id uuid primary key default gen_random_uuid(),
   case_id uuid not null references public.disciplinary_cases (id) on delete restrict,
   -- The staff login that wrote it: a committee member, or someone in HR (who may not have an employee record).
@@ -64,7 +64,7 @@ create table public.disciplinary_recommendations (
   recommendation text not null check (length(trim(recommendation)) between 1 and 4000),
   created_at timestamptz not null default now()
 );
-create index disciplinary_recommendations_case_idx on public.disciplinary_recommendations (case_id, created_at);
+create index if not exists disciplinary_recommendations_case_idx on public.disciplinary_recommendations (case_id, created_at);
 
 -- All three change only through the functions below.
 create or replace function app.disciplinary_guard()
@@ -80,16 +80,37 @@ begin
 end;
 $$;
 
+drop trigger if exists disciplinary_cases_guard on public.disciplinary_cases;
 create trigger disciplinary_cases_guard before insert or update or delete on public.disciplinary_cases
   for each row execute function app.disciplinary_guard();
+drop trigger if exists disciplinary_participants_guard on public.disciplinary_participants;
 create trigger disciplinary_participants_guard before insert or update or delete on public.disciplinary_participants
   for each row execute function app.disciplinary_guard();
+drop trigger if exists disciplinary_recommendations_guard on public.disciplinary_recommendations;
 create trigger disciplinary_recommendations_guard before insert or update or delete on public.disciplinary_recommendations
   for each row execute function app.disciplinary_guard();
 
-select app.enable_audit('public.disciplinary_cases');
-select app.enable_audit('public.disciplinary_participants');
-select app.enable_audit('public.disciplinary_recommendations');
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.disciplinary_cases'::regclass) then
+    perform app.enable_audit('public.disciplinary_cases');
+  end if;
+end;
+$$;
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.disciplinary_participants'::regclass) then
+    perform app.enable_audit('public.disciplinary_participants');
+  end if;
+end;
+$$;
+do $$
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'audit_log_changes' and tgrelid = 'public.disciplinary_recommendations'::regclass) then
+    perform app.enable_audit('public.disciplinary_recommendations');
+  end if;
+end;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- Who can see what
@@ -149,10 +170,13 @@ alter table public.disciplinary_cases enable row level security;
 alter table public.disciplinary_participants enable row level security;
 alter table public.disciplinary_recommendations enable row level security;
 
+drop policy if exists "HR and people invited see disciplinary cases" on public.disciplinary_cases;
 create policy "HR and people invited see disciplinary cases" on public.disciplinary_cases for select to authenticated
   using (app.has_branch_permission('hr.read', app.employee_branch(employee_id)) or app.disciplinary_role(id) is not null);
+drop policy if exists "people who see the case see who is invited" on public.disciplinary_participants;
 create policy "people who see the case see who is invited" on public.disciplinary_participants for select to authenticated
   using (app.can_see_disciplinary_case(case_id));
+drop policy if exists "only HR and the committee read recommendations" on public.disciplinary_recommendations;
 create policy "only HR and the committee read recommendations" on public.disciplinary_recommendations for select to authenticated
   using (app.can_read_disciplinary_recommendations(case_id));
 -- No insert, update or delete policies: the functions below do the writing.

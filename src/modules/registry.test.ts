@@ -19,7 +19,10 @@ describe("visibleModules", () => {
     const admin = visibleModules(new PermissionSet([grant("module.system"), grant("staff.read"), grant("system.manage")]));
     expect(admin.map((m) => m.department)).toEqual(["system"]);
     const hr = visibleModules(new PermissionSet([grant("module.hr"), grant("hr.read")]));
-    expect(hr[0].nav.map((n) => n.label)).toEqual(["Overview", "Employees", "Leave", "Commission", "Training", "Reports", "Settings"]);
+    expect(hr[0].nav.map((n) => n.label)).toEqual([
+      "Overview", "Employees", "Leave", "Onboarding", "Resignations", "Organogram", "Queries", "Disciplinary", "Policies",
+      "Commission", "Training", "Monthly reports", "Reports", "Staff verification", "Settings",
+    ]);
     // The Financial Controller opens HR for payroll and commission only.
     const controller = visibleModules(
       new PermissionSet([grant("module.hr"), grant("payroll.read"), grant("commission.approve"), grant("performance.read")]),

@@ -71,7 +71,7 @@ export async function deleteMonthlyReport(reportId: string): Promise<ActionState
 
 export async function reviewMonthlyReport(reportId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const staff = await requireModule(hrModule);
-  if (!staff.permissions.has("hr.read") && !staff.permissions.has("performance.review")) {
+  if (!staff.permissions.has("hr.manage") && !staff.permissions.has("performance.review")) {
     return { error: "You don't have permission to do that." };
   }
   const parsed = reviewSchema.safeParse({ comment: formData.get("comment") ?? "" });

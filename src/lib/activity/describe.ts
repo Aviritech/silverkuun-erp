@@ -1,4 +1,4 @@
-import { myHrNav, speakUpNav } from "@/modules/me/nav";
+import { everyoneNav, myHrNav } from "@/modules/me/nav";
 import { modules } from "@/modules/registry";
 import type { ModuleNavItem } from "@/modules/types";
 
@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sections: { module: string; basePath: string; nav: ModuleNavItem[] }[] = [
   ...modules.map((m) => ({ module: m.department, basePath: m.basePath, nav: m.nav })),
-  { module: "me", basePath: "/me", nav: [...myHrNav, speakUpNav] },
+  { module: "me", basePath: "/me", nav: [...myHrNav, ...everyoneNav] },
 ];
 
 const OTHER_PAGES: Record<string, string> = {

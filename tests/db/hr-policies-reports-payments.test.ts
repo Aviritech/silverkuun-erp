@@ -209,6 +209,15 @@ describe("monthly reports", () => {
     );
     expect(other.rows).toHaveLength(0);
 
+    // Internal auditors read reports but stay read-only.
+    const AUDITOR = crypto.randomUUID();
+    await h.addStaff(AUDITOR, "internal_audit", "internal_auditor", null);
+    const auditorSees = await h.commitAs(AUDITOR, () => db.query("select id from monthly_reports where id = $1", [report.id]));
+    expect(auditorSees.rows).toHaveLength(1);
+    await expect(h.commitAs(AUDITOR, () => db.query("select review_monthly_report($1, 'Fine')", [report.id]))).rejects.toThrow(
+      /can read this report but not review it/,
+    );
+
     // A comment is needed, and nobody reviews their own report.
     await expect(h.commitAs(HR_LAGOS, () => db.query("select review_monthly_report($1, '  ')", [report.id]))).rejects.toThrow(
       /write a comment/,
