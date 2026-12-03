@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fieldErrors } from "@/modules/administration/schemas";
 import { requireMyEmployee } from "@/modules/me/queries";
 import { hrModule } from "../module";
+import * as notices from "../notices";
 import { storeEmployeeFile } from "../onboarding/files";
 import { clearanceSchema, clearSchema, exitQuestionSchema, interviewSchema, resignationSchema, reviewSchema } from "./schemas";
 
@@ -23,10 +24,22 @@ function refresh(caseId?: string) {
   revalidatePath("/me/clearances");
 }
 
+/** What each step tells people by email; steps not listed send nothing. */
+const EMAILS: Partial<Record<string, Parameters<typeof notices.resignationEvent>[1]>> = {
+  withdraw_resignation: "withdrawn",
+  submit_exit_questionnaire: "questionnaireDone",
+  schedule_exit_interview: "interview",
+  send_exit_questionnaire: "questionnaire",
+  send_resignation_to_clearance: "clearance",
+  clear_resignation: "cleared",
+};
+
 async function rpc(fn: string, args: Record<string, unknown>, caseId?: string): Promise<ActionState> {
   const supabase = await createClient();
   const { error } = await supabase.rpc(fn, args);
   if (error) return { error: friendlyDbError(error) };
+  const email = EMAILS[fn];
+  if (email && caseId) await notices.resignationEvent(caseId, email);
   refresh(caseId);
   return { ok: true };
 }
@@ -48,7 +61,7 @@ export async function submitResignation(_prev: ActionState, formData: FormData):
   if ("fieldErrors" in result) return { fieldErrors: result.fieldErrors };
   if ("error" in result) return { error: result.error };
 
-  return rpc("submit_resignation", {
+  const state = await rpc("submit_resignation", {
     p_letter_text: parsed.data.letter_text,
     p_proposed_last_day: parsed.data.proposed_last_day,
     p_file_name: result.stored?.file_name ?? null,
@@ -56,6 +69,8 @@ export async function submitResignation(_prev: ActionState, formData: FormData):
     p_mime_type: result.stored?.mime_type ?? null,
     p_size_bytes: result.stored?.size_bytes ?? null,
   });
+  if (state.ok) await notices.resignationSubmitted(employee.id);
+  return state;
 }
 
 export async function withdrawResignation(caseId: string): Promise<ActionState> {

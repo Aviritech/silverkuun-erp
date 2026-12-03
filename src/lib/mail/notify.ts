@@ -98,3 +98,23 @@ export async function notify(audience: Audience, notice: Notice): Promise<void> 
   const origin = await siteOrigin();
   after(() => deliver(audience, notice, origin));
 }
+
+export type Message = { to: Audience; notice: Notice };
+export type ServiceDb = ReturnType<typeof serviceClient>;
+
+/**
+ * Like `notify`, but works out who to tell, and what, after the response has gone back: `build` reads what it needs
+ * with the service role (the caller's change has already passed the database's checks) and returns the messages.
+ */
+export async function notifyLater(build: (db: ServiceDb) => Promise<Message[]>): Promise<void> {
+  if (!mailConfigured()) return;
+  const origin = await siteOrigin();
+  after(async () => {
+    try {
+      const messages = await build(serviceClient());
+      await Promise.all(messages.map((m) => deliver(m.to, m.notice, origin)));
+    } catch (error) {
+      console.error("Couldn't work out a notification", { error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+}

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
 import { getCurrentStaff } from "@/lib/auth/session";
 import { friendlyDbError } from "@/lib/db-errors";
+import { notify, notifyLater } from "@/lib/mail/notify";
 import { createClient } from "@/lib/supabase/server";
 import { formFile } from "@/lib/uploads/server";
 import { fieldErrors } from "@/modules/administration/schemas";
@@ -54,6 +55,14 @@ export async function sendPaymentProof(_prev: ActionState, formData: FormData): 
     size_bytes: file.size,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notify(
+    { staffIds: [parsed.data.officer_id] },
+    {
+      subject: `${staff.fullName} has sent you a proof of payment`,
+      lines: [`${staff.fullName} has sent you a proof of payment to confirm.`],
+      link: { path: "/me/payments", label: "Open payment proofs" },
+    },
+  );
   revalidatePath("/me/payments");
   return { ok: true };
 }
@@ -68,6 +77,18 @@ export async function answerPaymentProof(proofId: string, confirm: boolean, _pre
   const supabase = await createClient();
   const { error } = await supabase.rpc("answer_payment_proof", { p_proof_id: proofId, p_confirm: confirm, p_note: parsed.data.note });
   if (error) return { error: friendlyDbError(error) };
+  await notifyLater(async (db) => {
+    const { data } = await db.from("payment_proofs").select("sender_id").eq("id", proofId).maybeSingle();
+    if (!data) return [];
+    return [
+      {
+        to: { staffIds: [data.sender_id as string] },
+        notice: confirm
+          ? { subject: "Your payment has been confirmed", lines: ["A proof of payment you sent has been confirmed."], link: { path: "/me/payments", label: "Open payment proofs" } }
+          : { subject: "A note on your proof of payment", lines: ["The officer has left a note on a proof of payment you sent."], link: { path: "/me/payments", label: "Open payment proofs" } },
+      },
+    ];
+  });
   revalidatePath("/me/payments");
   return { ok: true };
 }

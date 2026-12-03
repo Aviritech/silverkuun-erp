@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fieldErrors } from "@/modules/administration/schemas";
 import { requireMyEmployee } from "@/modules/me/queries";
 import { hrModule } from "../module";
+import * as notices from "../notices";
 import { concludeSchema, hearingResponseSchema, newCaseSchema, recommendationSchema, updateCaseSchema } from "./schemas";
 
 function formObject(formData: FormData, keys: readonly string[]) {
@@ -52,8 +53,10 @@ export async function createCase(_prev: ActionState, formData: FormData): Promis
     })
     .single();
   if (error) return { error: friendlyDbError(error) };
+  const caseId = (data as { id: string }).id;
+  if (v.hearing_at) await notices.hearingScheduled(caseId, false);
   refresh();
-  redirect(`/hr/disciplinary/${(data as { id: string }).id}`);
+  redirect(`/hr/disciplinary/${caseId}`);
 }
 
 export async function updateCase(caseId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -66,6 +69,7 @@ export async function updateCase(caseId: string, _prev: ActionState, formData: F
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const v = parsed.data;
   const supabase = await createClient();
+  const { data: before } = await supabase.from("disciplinary_cases").select("hearing_at, venue").eq("id", caseId).maybeSingle();
   const { error } = await supabase.rpc("update_disciplinary_case", {
     p_case_id: caseId,
     p_title: v.title,
@@ -76,6 +80,11 @@ export async function updateCase(caseId: string, _prev: ActionState, formData: F
     p_witness_ids: v.witness_ids,
   });
   if (error) return { error: friendlyDbError(error) };
+  const { data: after } = await supabase.from("disciplinary_cases").select("hearing_at, venue").eq("id", caseId).maybeSingle();
+  const time = (t: string | null | undefined) => (t ? new Date(t).getTime() : null);
+  if (before && after?.hearing_at && (time(before.hearing_at) !== time(after.hearing_at) || before.venue !== after.venue)) {
+    await notices.hearingScheduled(caseId, !!before.hearing_at);
+  }
   refresh(caseId);
   return { ok: true };
 }
@@ -101,6 +110,7 @@ export async function concludeCase(caseId: string, _prev: ActionState, formData:
     p_conclusion: parsed.data.conclusion,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notices.caseConcluded(caseId);
   refresh(caseId);
   return { ok: true };
 }
@@ -121,12 +131,13 @@ export async function addRecommendation(caseId: string, _prev: ActionState, form
 // ---------------------------------------------------------------------------
 
 export async function answerHearing(caseId: string, accept: boolean, _prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireMyEmployee();
+  const { employee } = await requireMyEmployee();
   const parsed = hearingResponseSchema.safeParse(formObject(formData, ["note"]));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const supabase = await createClient();
   const { error } = await supabase.rpc("respond_to_hearing", { p_case_id: caseId, p_accept: accept, p_note: parsed.data.note });
   if (error) return { error: friendlyDbError(error) };
+  await notices.hearingAnswered(caseId, employee.id, accept);
   refresh(caseId);
   return { ok: true };
 }

@@ -11,6 +11,7 @@ import { fieldErrors } from "@/modules/administration/schemas";
 import { getMyEmployee } from "@/modules/me/queries";
 import { ALLOWED_UPLOAD_TYPES, MAX_UPLOAD_BYTES } from "../constants";
 import { hrModule } from "../module";
+import * as notices from "../notices";
 import {
   approvalStepSchema,
   approveSchema,
@@ -143,6 +144,7 @@ export async function approveLeaveStep(requestId: string, _prev: ActionState, fo
   const supabase = await createClient();
   const { error } = await supabase.rpc("approve_leave_step", { p_request_id: requestId, p_comment: parsed.data.comment });
   if (error) return { error: friendlyDbError(error) };
+  await notices.leaveDecided(requestId);
   revalidateLeave(requestId);
   return { ok: true };
 }
@@ -155,6 +157,7 @@ export async function rejectLeaveStep(requestId: string, _prev: ActionState, for
   const supabase = await createClient();
   const { error } = await supabase.rpc("reject_leave_step", { p_request_id: requestId, p_reason: parsed.data.reason });
   if (error) return { error: friendlyDbError(error) };
+  await notices.leaveDecided(requestId);
   revalidateLeave(requestId);
   return { ok: true };
 }
@@ -172,6 +175,7 @@ export async function decideLeave(requestId: string, approve: boolean, _prev: Ac
     p_reason: parsed.data.reason,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notices.leaveDecided(requestId);
   revalidateLeave(requestId);
   return { ok: true };
 }

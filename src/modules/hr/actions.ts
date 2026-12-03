@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/lib/action-state";
 import { requireModule } from "@/lib/auth/session";
 import { temporaryPassword } from "@/lib/auth/temporary-password";
+import { emailTemporaryPassword } from "@/lib/mail/login-email";
 import { friendlyDbError } from "@/lib/db-errors";
 import { authAdmin, setLoginBlocked } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -195,9 +196,9 @@ export async function createLogin(employeeId: string): Promise<ActionState> {
   const supabase = await createClient();
   const { data: employee } = await supabase
     .from("employees")
-    .select("id, branch_id, work_email, staff_id, status, branches(id, region_id)")
+    .select("id, first_name, last_name, branch_id, work_email, staff_id, status, branches(id, region_id)")
     .eq("id", employeeId)
-    .maybeSingle<{ id: string; work_email: string | null; staff_id: string | null; status: string; branches: { id: string; region_id: string } }>();
+    .maybeSingle<{ id: string; first_name: string; last_name: string; work_email: string | null; staff_id: string | null; status: string; branches: { id: string; region_id: string } }>();
   if (!employee || !staff.permissions.hasForBranch("hr.manage", employee.branches)) return { error: "Employee not found." };
   if (employee.staff_id) return { error: "This employee already has an ERP login." };
   if (!employee.work_email) return { error: "Add a work email first; it is what the employee signs in with." };
@@ -231,9 +232,10 @@ export async function createLogin(employeeId: string): Promise<ActionState> {
     const reset = linked?.staff_id ? await authAdmin().updateUserById(linked.staff_id, { password }) : undefined;
     if (!reset || reset.error) return { error: "The login is linked, but its password couldn't be set. Ask the system administrator to reset it." };
   }
+  const emailed = await emailTemporaryPassword(employee.work_email, `${employee.first_name} ${employee.last_name}`, password, false);
   return {
     ok: true,
-    message: `Login created for ${employee.work_email}. Give them this temporary password; they'll choose their own when they first sign in. A System Administrator still has to give them access to departments.`,
+    message: `Login created for ${employee.work_email}. Give them this temporary password; they'll choose their own when they first sign in.${emailed} Give them their roles under ERP access below.`,
     secret: password,
   };
 }

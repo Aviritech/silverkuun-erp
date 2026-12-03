@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { fieldErrors } from "@/modules/administration/schemas";
 import { requireMyEmployee } from "@/modules/me/queries";
 import { hrModule } from "../module";
+import * as notices from "../notices";
 import { documentTypeFor } from "./constants";
 import { storeEmployeeFile } from "./files";
 import { finishSchema, onboardingDocumentSchema, respondSchema, startOnboardingSchema, updateOnboardingSchema } from "./schemas";
@@ -68,6 +69,7 @@ export async function startOnboarding(_prev: ActionState, formData: FormData): P
     })
     .single<{ id: string }>();
   if (error) return { error: friendlyDbError(error) };
+  await notices.onboardingStarted(data.id);
   refresh();
   redirect(`/hr/onboarding/${data.id}`);
 }
@@ -101,6 +103,7 @@ export async function finishOnboarding(caseId: string, complete: boolean, _prev:
   const supabase = await createClient();
   const { error } = await supabase.rpc("finish_onboarding", { p_case_id: caseId, p_complete: complete, p_note: parsed.data.note });
   if (error) return { error: friendlyDbError(error) };
+  await notices.onboardingFinished(caseId, complete);
   refresh(caseId);
   return { ok: true };
 }
@@ -130,6 +133,7 @@ export async function respondToOffer(caseId: string, _prev: ActionState, formDat
     p_size_bytes: result.stored.size_bytes,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notices.offerAnswered(caseId, parsed.data.decision === "accept");
   refresh(caseId);
   return { ok: true };
 }

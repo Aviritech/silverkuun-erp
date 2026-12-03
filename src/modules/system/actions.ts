@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
 import { requirePermission } from "@/lib/auth/session";
 import { temporaryPassword } from "@/lib/auth/temporary-password";
+import { emailTemporaryPassword } from "@/lib/mail/login-email";
 import { friendlyDbError } from "@/lib/db-errors";
 import { authAdmin, setLoginBlocked } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -50,9 +51,10 @@ export async function createStaffLogin(_prev: ActionState, formData: FormData): 
 
   console.info("Staff login created", { by: me.id, staffId: userId });
   revalidatePath("/system", "layout");
+  const emailed = await emailTemporaryPassword(parsed.data.email, parsed.data.full_name, password, false);
   return {
     ok: true,
-    message: `Login created for ${parsed.data.email}. Give them this temporary password, then give them a role on their page.`,
+    message: `Login created for ${parsed.data.email}. Give them this temporary password, then give them a role on their page.${emailed}`,
     secret: password,
   };
 }
@@ -107,7 +109,7 @@ export async function resetPassword(staffId: string): Promise<ActionState> {
     .from("staff")
     .update({ must_change_password: true })
     .eq("id", staffId)
-    .select("email, is_active")
+    .select("email, full_name, is_active")
     .maybeSingle();
   if (error) return { error: friendlyDbError(error) };
   if (!data) return { error: "You can't reset this password." };
@@ -121,9 +123,10 @@ export async function resetPassword(staffId: string): Promise<ActionState> {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath(staffPath(staffId));
+  const emailed = await emailTemporaryPassword(data.email, data.full_name, password, true);
   return {
     ok: true,
-    message: `Password reset for ${data.email}. Give them this temporary password; they'll choose their own when they sign in.`,
+    message: `Password reset for ${data.email}. Give them this temporary password; they'll choose their own when they sign in.${emailed}`,
     secret: password,
   };
 }

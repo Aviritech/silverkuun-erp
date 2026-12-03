@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { formFile } from "@/lib/uploads/server";
 import { fieldErrors } from "@/modules/administration/schemas";
 import { getMyEmployee } from "@/modules/me/queries";
+import * as notices from "../notices";
 import { ALLOWED_UPLOAD_TYPES, MAX_UPLOAD_BYTES } from "../constants";
 import { hrModule } from "../module";
 import { closeQuerySchema, deductionSchema, issueQuerySchema, queryTypeSchema, respondSchema, supervisorsSchema } from "./schemas";
@@ -146,8 +147,10 @@ export async function issueQuery(_prev: ActionState, formData: FormData): Promis
     })
     .single();
   if (error) return { error: friendlyDbError(error) };
+  const queryId = (data as { id: string }).id;
+  await notices.queryIssued(queryId);
   refresh();
-  redirect(`/hr/queries/${(data as { id: string }).id}`);
+  redirect(`/hr/queries/${queryId}`);
 }
 
 export async function setQuerySupervisors(queryId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -155,8 +158,10 @@ export async function setQuerySupervisors(queryId: string, _prev: ActionState, f
   const parsed = supervisorsSchema.safeParse({ supervisor_ids: formData.getAll("supervisor_ids").map(String).filter(Boolean) });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const supabase = await createClient();
+  const { data: before } = await supabase.from("staff_query_supervisors").select("employee_id").eq("query_id", queryId);
   const { error } = await supabase.rpc("set_staff_query_supervisors", { p_query_id: queryId, p_supervisor_ids: parsed.data.supervisor_ids });
   if (error) return { error: friendlyDbError(error) };
+  await notices.querySupervisorsChanged(queryId, (before ?? []).map((s) => s.employee_id as string));
   refresh(queryId);
   return { ok: true };
 }
@@ -173,6 +178,7 @@ export async function closeQuery(queryId: string, _prev: ActionState, formData: 
     p_deduction_month: parsed.data.deduction_month,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notices.queryClosed(queryId);
   refresh(queryId);
   return { ok: true };
 }
@@ -223,6 +229,7 @@ export async function respondToQuery(queryId: string, _prev: ActionState, formDa
     p_file_name: file.name,
   });
   if (error) return { error: friendlyDbError(error) };
+  await notices.queryResponded(queryId);
   refresh(queryId);
   return { ok: true };
 }
