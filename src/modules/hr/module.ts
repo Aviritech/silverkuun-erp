@@ -16,6 +16,7 @@ export const hrModule: DepartmentModule = {
     { section: "Conduct", label: "Queries", href: "/hr/queries", permission: "hr.read" },
     { section: "Conduct", label: "Disciplinary", href: "/hr/disciplinary", permission: "hr.read" },
     { section: "Conduct", label: "Policies", href: "/hr/policies", permission: "hr.read" },
+    { section: "Conduct", label: "Anonymous messages", href: "/hr/messages", permission: "hr.messages" },
     { section: "Pay", label: "Payroll", href: "/hr/payroll", permission: "payroll.read" },
     { section: "Pay", label: "Commission", href: "/hr/commissions", permission: ["hr.read", "commission.manage", "commission.approve", "payroll.read"] },
     { section: "Growth", label: "Performance", href: "/hr/performance", permission: "performance.read" },

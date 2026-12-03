@@ -28,5 +28,6 @@ export const everyoneNav: ModuleNavItem[] = [
   { label: "Company policies", href: "/me/policies" },
   { label: "Payment proofs", href: "/me/payments" },
   { label: "Organogram", href: "/me/organogram" },
+  { label: "Message HR anonymously", href: "/me/messages-to-hr" },
   speakUpNav,
 ];

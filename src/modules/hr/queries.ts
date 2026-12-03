@@ -163,3 +163,27 @@ export async function getEmployeeBundle(employeeId: string) {
     staffName: (id: string | null) => (id ? (staffNames.get(id) ?? "Unknown") : "—"),
   };
 }
+
+const ADMIN_PERMISSIONS = ["staff.manage", "system.manage", "staff.roles"];
+
+/**
+ * An employee login's roles, for HR to change, and every role with whether HR may give it (administrator and
+ * role-giving roles are the System Administrator's). Row level security shows HR only the roles of employees in
+ * their own branches.
+ */
+export async function getLoginAccess(staffId: string) {
+  const supabase = await createClient();
+  const [grants, roles, perms] = await Promise.all([
+    supabase.from("staff_roles").select("id, role_code, branch_id, region_id, granted_at").eq("staff_id", staffId).order("granted_at"),
+    supabase.from("roles").select("code, name, department_code, description, departments(name)").order("name"),
+    supabase.from("role_permissions").select("role_code").in("permission_code", ADMIN_PERMISSIONS),
+  ]);
+  for (const r of [grants, roles, perms]) if (r.error) throw dbFailure(r.error);
+  const adminRoles = new Set((perms.data ?? []).map((p) => p.role_code as string));
+  return {
+    grants: (grants.data ?? []) as { id: string; role_code: string; branch_id: string | null; region_id: string | null; granted_at: string }[],
+    roles: ((roles.data ?? []) as unknown as { code: string; name: string; department_code: string; description: string; departments: { name: string } | null }[]).map(
+      (r) => ({ code: r.code, name: r.name, description: r.description, department: r.departments?.name ?? r.department_code, adminOnly: adminRoles.has(r.code) }),
+    ),
+  };
+}

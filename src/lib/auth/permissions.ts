@@ -22,6 +22,11 @@ export class PermissionSet {
     );
   }
 
+  /** Held for the whole region: for the region itself or organisation-wide. */
+  hasForRegion(permission: string, regionId: string): boolean {
+    return this.grants.some((g) => g.permission_code === permission && ((g.branch_id === null && g.region_id === null) || g.region_id === regionId));
+  }
+
   /** Held organisation-wide rather than for particular branches or regions. */
   isOrganisationWide(permission: string): boolean {
     return this.grants.some((g) => g.permission_code === permission && g.branch_id === null && g.region_id === null);

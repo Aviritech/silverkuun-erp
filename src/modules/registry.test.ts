@@ -23,6 +23,9 @@ describe("visibleModules", () => {
       "Overview", "Employees", "Leave", "Onboarding", "Resignations", "Organogram", "Queries", "Disciplinary", "Policies",
       "Commission", "Training", "Monthly reports", "Reports", "Staff verification", "Settings",
     ]);
+    // Anonymous messages are for HR staff who answer them, not everyone who can read HR.
+    const answerer = visibleModules(new PermissionSet([grant("module.hr"), grant("hr.read"), grant("hr.messages")]));
+    expect(answerer[0].nav.map((n) => n.label)).toContain("Anonymous messages");
     // The Financial Controller opens HR for payroll and commission only.
     const controller = visibleModules(
       new PermissionSet([grant("module.hr"), grant("payroll.read"), grant("commission.approve"), grant("performance.read")]),

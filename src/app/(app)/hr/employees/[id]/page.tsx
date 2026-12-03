@@ -14,11 +14,13 @@ import {
   changeJob,
   confirmEmployee,
   createLogin,
+  grantEmployeeRole,
   recordExit,
   reinstateEmployee,
   removeDependent,
   removeDocument,
   removeQualification,
+  revokeEmployeeRole,
   uploadDocument,
 } from "@/modules/hr/actions";
 import {
@@ -44,7 +46,9 @@ import {
   RELATIONSHIPS,
 } from "@/modules/hr/constants";
 import { hrModule } from "@/modules/hr/module";
-import { currentContract, employeeName, getEmployeeBundle, listDepartments, listJobTitles } from "@/modules/hr/queries";
+import { currentContract, employeeName, getEmployeeBundle, getLoginAccess, listDepartments, listJobTitles } from "@/modules/hr/queries";
+import { GrantRoleForm } from "@/modules/system/components/forms";
+import { scopeLabel } from "@/modules/system/queries";
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -73,7 +77,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   if (!bundle) notFound();
   const { employee: e, documents, photoUrl, contracts, history, dependents, qualifications, login, staffName } = bundle;
 
-  const [{ branches }, departments, jobTitles] = await Promise.all([listOrg(), listDepartments(), listJobTitles()]);
+  const [{ branches, regions }, departments, jobTitles] = await Promise.all([listOrg(), listDepartments(), listJobTitles()]);
   const branch = branches.find((b) => b.id === e.branch_id)!;
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const departmentName = new Map(departments.map((d) => [d.code, d.name]));
@@ -87,6 +91,15 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const status = EMPLOYEE_STATUSES[e.status];
   const contract = currentContract(contracts);
   const approverBranches = branches.filter((b) => staff.permissions.hasForBranch("hr.approve", b));
+
+  // ERP access: HR gives the login its roles within HR's own scope (staff.roles).
+  const canGiveRoles = !!e.staff_id && !isSelf && can("staff.roles");
+  const access = canGiveRoles && e.staff_id ? await getLoginAccess(e.staff_id) : null;
+  const roleByCode = new Map((access?.roles ?? []).map((r) => [r.code, r]));
+  const regionName = new Map(regions.map((r) => [r.id, r.name]));
+  const orgWideRoles = staff.permissions.isOrganisationWide("staff.roles");
+  const roleBranches = branches.filter((b) => staff.permissions.hasForBranch("staff.roles", b));
+  const roleRegions = regions.filter((r) => staff.permissions.hasForRegion("staff.roles", r.id));
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -171,11 +184,13 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               {login.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="red">Switched off</Badge>}
               {login.must_change_password && <Badge tone="amber">Hasn&apos;t changed the temporary password</Badge>}
             </p>
-            <p className="text-zinc-600">
-              {login.roles.length > 0
-                ? `Access: ${login.roles.join(", ")}.`
-                : "No department access yet. Ask a System Administrator to give them a role."}
-            </p>
+            {!access && (
+              <p className="text-zinc-600">
+                {login.roles.length > 0
+                  ? `Access: ${login.roles.join(", ")}.`
+                  : "No department access yet. HR or a System Administrator gives them a role."}
+              </p>
+            )}
           </div>
         ) : isCurrent && canManage ? (
           <div className="space-y-3 text-sm">
@@ -197,6 +212,56 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           <EmptyState>No ERP login.</EmptyState>
         )}
       </Card>
+
+      {access && login && (
+        <Card
+          title="ERP access"
+          actions={
+            login.is_active && (
+              <GrantRoleForm
+                action={grantEmployeeRole.bind(null, e.id)}
+                roles={access.roles.filter((r) => !r.adminOnly)}
+                regions={roleRegions}
+                branches={roleBranches}
+                allowOrganisation={orgWideRoles}
+              />
+            )
+          }
+        >
+          {access.grants.length === 0 ? (
+            <EmptyState>No roles yet, so they see no departments.</EmptyState>
+          ) : (
+            <ul className="divide-y divide-zinc-100 text-sm">
+              {access.grants.map((g) => {
+                const role = roleByCode.get(g.role_code);
+                return (
+                  <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                    <div>
+                      <span className="font-medium">{role?.name ?? g.role_code}</span>
+                      <span className="ml-2 text-zinc-600">{scopeLabel(g, branchName, regionName)}</span>
+                      {role?.description && <div className="text-xs text-zinc-500">{role.description}</div>}
+                    </div>
+                    {role?.adminOnly ? (
+                      <span className="text-xs text-zinc-500">Changed by a System Administrator</span>
+                    ) : (
+                      <ActionButton
+                        action={revokeEmployeeRole.bind(null, e.id, g.id)}
+                        label="Remove"
+                        variant="secondary"
+                        confirm={`Remove the ${role?.name ?? g.role_code} role from ${e.first_name} ${e.last_name}?`}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-zinc-500">
+            Administrator and HR roles, password resets and switching a login off or on are done by a System Administrator.
+            Recording an exit switches the login off.
+          </p>
+        </Card>
+      )}
 
       {/* Details */}
       <Card title="Employment">

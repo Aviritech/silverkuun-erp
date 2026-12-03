@@ -11,6 +11,7 @@ import { friendlyDbError } from "@/lib/db-errors";
 import { authAdmin, setLoginBlocked } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { fieldErrors } from "@/modules/administration/schemas";
+import { grantRoleSchema } from "@/modules/system/schemas";
 import { ALLOWED_UPLOAD_TYPES, MAX_UPLOAD_BYTES } from "./constants";
 import { hrModule } from "./module";
 import {
@@ -189,7 +190,7 @@ export async function reinstateEmployee(employeeId: string, _prev: ActionState, 
 
 /**
  * Gives the employee an ERP login with their work email and a temporary password, or links the staff account that
- * already uses that email. The new login has no roles: a System Administrator grants access.
+ * already uses that email. The new login has no roles: HR (staff.roles) or a System Administrator gives them.
  */
 export async function createLogin(employeeId: string): Promise<ActionState> {
   const staff = await requireModule(hrModule);
@@ -376,4 +377,50 @@ export async function setJobTitleActive(jobTitleId: string, isActive: boolean): 
   if (!data?.length) return { error: "You can't change the job titles." };
   revalidatePath("/hr/job-titles");
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// ERP access: HR gives an employee's login its roles. The database decides what HR may give (never administrator or
+// role-giving roles, only within HR's own scope, never to themselves). Resetting a password and switching a login
+// off or on stay with the System Administrator.
+// ---------------------------------------------------------------------------
+
+async function employeeLogin(employeeId: string): Promise<{ staffId: string } | { error: string }> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("employees").select("staff_id").eq("id", employeeId).maybeSingle();
+  if (!data) return { error: "Employee not found." };
+  if (!data.staff_id) return { error: "This employee has no ERP login yet." };
+  return { staffId: data.staff_id as string };
+}
+
+export async function grantEmployeeRole(employeeId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const staff = await requireModule(hrModule);
+  if (!staff.permissions.has("staff.roles")) return { error: "You can't give roles." };
+  const parsed = grantRoleSchema.safeParse(formObject(formData, ["role_code", "scope", "region_id", "branch_id"]));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const login = await employeeLogin(employeeId);
+  if ("error" in login) return login;
+  if (login.staffId === staff.id) return { error: "Someone else has to change your own roles." };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("staff_roles").insert({ staff_id: login.staffId, granted_by: staff.id, ...parsed.data });
+  if (error) {
+    if (error.code === "23505") return { error: "They already have that role there." };
+    if (error.code === "42501") return { error: "You can't give that role there. Administrator and HR roles, and roles beyond your own branches, are given by a System Administrator." };
+    return { error: friendlyDbError(error) };
+  }
+  revalidatePath(`/system/staff/${login.staffId}`);
+  return done(employeeId);
+}
+
+export async function revokeEmployeeRole(employeeId: string, grantId: string): Promise<ActionState> {
+  await requireModule(hrModule);
+  const login = await employeeLogin(employeeId);
+  if ("error" in login) return login;
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("staff_roles").delete().eq("id", grantId).eq("staff_id", login.staffId).select("id");
+  if (error) return { error: friendlyDbError(error) };
+  if (!data?.length) return { error: "You can't remove this role. Ask a System Administrator." };
+  revalidatePath(`/system/staff/${login.staffId}`);
+  return done(employeeId);
 }

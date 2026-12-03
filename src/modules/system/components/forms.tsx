@@ -89,13 +89,16 @@ export function GrantRoleForm({
   roles,
   regions,
   branches,
+  allowOrganisation = true,
 }: {
   action: Action;
   roles: { code: string; name: string; department: string }[];
+  /** The regions and branches the role can be given for; leave one empty to hide that choice. */
   regions: Ref[];
   branches: Ref[];
+  allowOrganisation?: boolean;
 }) {
-  const [scope, setScope] = useState("branch");
+  const [scope, setScope] = useState(branches.length ? "branch" : regions.length ? "region" : "organisation");
   const byDepartment = new Map<string, typeof roles>();
   for (const r of roles) byDepartment.set(r.department, [...(byDepartment.get(r.department) ?? []), r]);
 
@@ -119,9 +122,9 @@ export function GrantRoleForm({
           </Field>
           <Field label="Applies to" error={e.scope}>
             <Select name="scope" value={scope} onChange={(ev) => setScope(ev.target.value)}>
-              <option value="branch">One branch</option>
-              <option value="region">One region</option>
-              <option value="organisation">The whole organisation</option>
+              {branches.length > 0 && <option value="branch">One branch</option>}
+              {regions.length > 0 && <option value="region">One region</option>}
+              {allowOrganisation && <option value="organisation">The whole organisation</option>}
             </Select>
           </Field>
           {scope === "branch" && (
