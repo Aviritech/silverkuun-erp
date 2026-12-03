@@ -16,6 +16,7 @@ const SETTINGS = [
     description: "Leave types and days, the approval chain, and public holidays.",
     permission: "hr.read",
   },
+  { href: "/hr/settings/exit-questions", title: "Exit questions", description: "The questionnaire staff answer when they resign.", permission: "hr.read" },
   {
     href: "/hr/settings/query-types",
     title: "Query types",
