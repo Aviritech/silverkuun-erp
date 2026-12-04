@@ -217,34 +217,51 @@ export function ApproveRateForm({ action, final, submitLabel }: { action: Action
   );
 }
 
-/** Operations asks to roll a matured plan over. Target savings choose capital only or capital plus earnings. */
+/**
+ * Operations asks to roll a matured plan over. The new plan copies this one (plan, contributions, interest pay day and
+ * rate) and starts on the maturity date; Target savings choose capital only or capital plus earnings.
+ */
 export function RolloverForm({
   action,
   tenures,
+  currentTenure,
   target,
   capital,
   earnings,
+  copies,
+  startDate,
 }: {
   action: Action;
   /** The tenures the plan type allows, or null for any. */
   tenures: number[] | null;
+  /** This plan's tenure in months, offered again by default. */
+  currentTenure: number;
   target: boolean;
   capital: string;
   earnings: string;
+  /** What the new plan copies, in words. */
+  copies: string;
+  /** When the new plan starts (the maturity date), formatted. */
+  startDate: string;
 }) {
+  const defaultTenure = tenures
+    ? String(tenures.includes(currentTenure) ? currentTenure : tenures[tenures.length - 1])
+    : String(currentTenure > 0 && currentTenure <= 120 ? currentTenure : 12);
   return (
     <InlineForm action={action} openLabel="Roll over" submitLabel="Send to the Branch Manager">
       {(e) => (
         <div className="grid gap-3 sm:grid-cols-2">
           <p className="text-sm text-zinc-600 sm:col-span-2">
-            Capital to roll over: {formatMoney(capital)}.{" "}
+            A new plan is opened with the same details ({copies}), starting {startDate}. Capital to roll over:{" "}
+            {formatMoney(capital)}.{" "}
             {target
               ? `Dividends earned to maturity: ${formatMoney(earnings)}.`
-              : "The dividends were paid monthly, so only the capital rolls over."}
+              : "The dividends were paid monthly, so only the capital rolls over."}{" "}
+            Once the Branch Manager approves, this plan closes and the new one starts its course again.
           </p>
           <Field label="New tenure" error={e.tenure_months}>
             {tenures ? (
-              <Select name="tenure_months" required defaultValue={String(tenures[tenures.length - 1])}>
+              <Select name="tenure_months" required defaultValue={defaultTenure}>
                 {tenures.map((m) => (
                   <option key={m} value={m}>
                     {m} months
@@ -252,7 +269,7 @@ export function RolloverForm({
                 ))}
               </Select>
             ) : (
-              <Input name="tenure_months" type="number" min={1} max={120} step={1} defaultValue={12} required />
+              <Input name="tenure_months" type="number" min={1} max={120} step={1} defaultValue={defaultTenure} required />
             )}
           </Field>
           {target ? (

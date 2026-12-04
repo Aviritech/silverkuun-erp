@@ -143,6 +143,8 @@ export type Plan = {
   interest_pay_day: number | null;
   /** The liquidation whose remaining savings opened this plan, if any. */
   from_liquidation_id: string | null;
+  /** Set when the plan was closed (rolled over, liquidated or cancelled). */
+  closed_at: string | null;
   /** Why the pay day was last changed after the plan was opened. */
   pay_day_change_reason: string | null;
 };

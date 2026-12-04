@@ -1,5 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { asUser, createTestDatabase } from "./harness";
 
 const SIG = "data:image/png;base64,iVBORw0KGgo=";
@@ -226,6 +228,12 @@ describe("roll-over at maturity", () => {
       rolled_over_from: plan,
       interest_pay_day: 10,
     });
+    // A one-off plan's deposit becomes the amount rolled over.
+    const copied = await db.query<{ contribution_amount: string; contribution_frequency: string }>(
+      "select contribution_amount, contribution_frequency from member_plans where id = $1",
+      [done.new_plan_id],
+    );
+    expect(copied.rows[0]).toEqual({ contribution_amount: "500000.00", contribution_frequency: "one_off" });
     const maturity = await db.query<{ m: string }>(
       "select maturity_date::text as m from member_plans where id = $1",
       [plan],
@@ -317,6 +325,51 @@ describe("roll-over at maturity", () => {
     expect(submitted.rows[0].status).toBe("submitted");
   });
 
+  it("copies the plan's details into the new plan: contributions, pay day and rate", async () => {
+    // A monthly plan of 20,000 on a negotiated 30% a year, matured after 12 months with 240,000 saved.
+    const plan = await maturedPlan("gold", 12, 240000);
+    await db.exec(`select app.begin_workflow();
+      update member_plans set contribution_amount = 20000, contribution_frequency = 'monthly', interest_rate = 30,
+        interest_pay_day = 25 where id = '${plan}';
+      select app.end_workflow();`);
+    const r = await ask(plan, 6);
+    const done = await approve(r.id);
+    const fresh = (
+      await db.query<{
+        plan_type: string;
+        contribution_amount: string;
+        contribution_frequency: string;
+        interest_rate: string;
+        interest_pay_day: number;
+        months: number;
+        status: string;
+      }>(
+        `select n.plan_type, n.contribution_amount, n.contribution_frequency, n.interest_rate, n.interest_pay_day, n.status::text,
+                (extract(year from age(n.maturity_date, n.start_date)) * 12 + extract(month from age(n.maturity_date, n.start_date)))::int as months
+         from member_plans n where n.id = $1`,
+        [done.new_plan_id],
+      )
+    ).rows[0];
+    expect(fresh).toEqual({
+      plan_type: "gold",
+      contribution_amount: "20000.00",
+      contribution_frequency: "monthly",
+      interest_rate: "30.00",
+      interest_pay_day: 25,
+      months: 6,
+      status: "active",
+    });
+    expect(await savings(done.new_plan_id!)).toBe("240000.00");
+    // Members keep contributing to the new plan as before.
+    await commitAs(OFFICER, () =>
+      db.query(
+        `insert into contributions (member_plan_id, member_id, branch_id, kind, amount, paid_on, payment_method)
+         select id, member_id, branch_id, 'scheduled', 20000, current_date, 'bank_transfer' from member_plans where id = $1`,
+        [done.new_plan_id],
+      ),
+    );
+  });
+
   it("waits for maturity, needs a different approver, and can be declined or cancelled", async () => {
     const early = await maturedPlan("gold", 12, 100000, -20);
     await expect(ask(early, 12)).rejects.toThrow(/matures on/);
@@ -361,5 +414,19 @@ describe("roll-over at maturity", () => {
         [OFFICER],
       );
     }
+  });
+
+  it("upgrades a database that already has plans and roll-overs, and runs again safely", async () => {
+    const plan = await maturedPlan("gold", 12, 150000);
+    const waiting = await ask(plan, 12);
+    const sql = readFileSync(
+      join(__dirname, "..", "..", "supabase", "migrations", "20261204000001_plan_rollover_copies_plan.sql"),
+      "utf8",
+    );
+    await db.exec(sql);
+    await db.exec(sql);
+    const done = await approve(waiting.id);
+    expect(done.status).toBe("approved");
+    expect(await savings(done.new_plan_id!)).toBe("150000.00");
   });
 });
