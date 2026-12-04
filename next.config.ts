@@ -10,6 +10,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Reads the text inside uploaded PDFs for the document search; loaded by Node as-is rather than bundled.
+  serverExternalPackages: ["unpdf"],
   experimental: {
     // KYC documents are uploaded through server actions; allow up to the 10 MB file limit plus form overhead.
     serverActions: { bodySizeLimit: "11mb" },
