@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Badge, ButtonLink, Card, EmptyState, PageHeader, Tabs } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Tabs } from "@/components/ui";
 import { requireModule } from "@/lib/auth/session";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { monthlyRate } from "@/lib/letters/words";
@@ -118,6 +118,13 @@ const STEPS = [
 
 /** Documents that carry signatures, so can be signed electronically as well as on paper. */
 const SIGNABLE_DOCUMENTS: DocumentType[] = ["kyc_form", "signed_agreement_letter", "maturity_letter", "other"];
+
+/** Whole months from one ISO date to another (a plan's tenure). */
+function monthsBetween(from: string, to: string): number {
+  const [fy, fm, fd] = from.split("-").map(Number);
+  const [ty, tm, td] = to.split("-").map(Number);
+  return (ty - fy) * 12 + (tm - fm) - (td < fd ? 1 : 0);
+}
 
 export default async function MemberPage({
   params,
@@ -704,6 +711,103 @@ export default async function MemberPage({
                         )}
                       </dl>
                     </div>
+                    {(() => {
+                      // Liquidate and Roll over: the two ways to start ending a plan, side by side under its details.
+                      const planLiquidations = memberLiquidations.filter((l) => l.member_plan_id === plan.id);
+                      const open = planLiquidations.find((l) => ["pending_approval", "returned", "approved"].includes(l.status));
+                      const paid = planLiquidations.find((l) => l.status === "paid");
+                      if (open || paid) {
+                        const l = (open ?? paid)!;
+                        return (
+                          <p className="flex flex-wrap items-center gap-2 border-b border-zinc-100 p-4 text-sm">
+                            Liquidation <span className="font-mono text-xs">{l.liquidation_no}</span> · {formatMoney(l.amount)}
+                            <Badge tone={LIQUIDATION_STATUSES[l.status].tone}>{LIQUIDATION_STATUSES[l.status].label}</Badge>
+                            {l.new_plan_type && (
+                              <span className="text-xs text-zinc-600">
+                                {l.rollover_amount
+                                  ? `Rest (${formatMoney(l.rollover_amount)}) moved to a new ${l.new_plan_name} plan`
+                                  : `Rest goes into a new ${l.new_plan_name} plan when paid`}
+                              </span>
+                            )}
+                            <Link href="/administration/liquidations" className="text-xs underline">
+                              Liquidations
+                            </Link>
+                          </p>
+                        );
+                      }
+                      const planRollovers = rollovers.filter((r) => r.member_plan_id === plan.id);
+                      const rollover = planRollovers.find((r) => r.status === "pending" || r.status === "approved");
+                      if (rollover) {
+                        const newPlan = rollover.new_plan_id ? plans.find((x) => x.id === rollover.new_plan_id) : null;
+                        return (
+                          <p className="flex flex-wrap items-center gap-2 border-b border-zinc-100 p-4 text-sm">
+                            Roll-over <span className="font-mono text-xs">{rollover.rollover_no}</span> · {formatMoney(rollover.capital)}
+                            {rollover.include_earnings && <> plus {formatMoney(rollover.earnings)} earnings</>} for{" "}
+                            {rollover.tenure_months} months
+                            <Badge tone={ROLLOVER_STATUSES[rollover.status].tone}>{ROLLOVER_STATUSES[rollover.status].label}</Badge>
+                            {newPlan && (
+                              <span className="text-xs text-zinc-600">
+                                New plan from {formatDate(newPlan.start_date)} to {formatDate(newPlan.maturity_date)}
+                              </span>
+                            )}
+                            <Link href="/administration/liquidations" className="text-xs underline">
+                              Liquidations and roll-overs
+                            </Link>
+                          </p>
+                        );
+                      }
+                      if (!["active", "matured"].includes(plan.status) || plan.closed_at || member.status !== "approved") return null;
+                      const canRoll = can("plans.rollover.request");
+                      if (!canLiquidate && !canRoll) return null;
+                      const matured = plan.maturity_date <= todayIso;
+                      const type = planTypeOf.get(plan.plan_type);
+                      return (
+                        <div className="flex flex-wrap items-start gap-2 border-b border-zinc-100 bg-zinc-50/60 p-4">
+                          {canLiquidate && (
+                            <LiquidationForm
+                              action={requestLiquidation.bind(null, plan.id, null)}
+                              banks={cbnBanks}
+                              planTypes={planTypes}
+                              savings={t?.total_verified ?? "0"}
+                              openLabel="Liquidate"
+                              defaults={{
+                                amount: t?.total_verified ? String(t.total_verified) : "",
+                                beneficiary_account_name: [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(" "),
+                                bank_code: member.bank_code,
+                                bank_name: member.bank_name,
+                                bank_account_no: member.bank_account_no,
+                              }}
+                            />
+                          )}
+                          {canRoll &&
+                            (matured ? (
+                              <RolloverForm
+                                action={requestRollover.bind(null, plan.id)}
+                                tenures={type?.tenure_months ?? null}
+                                currentTenure={monthsBetween(plan.start_date, plan.maturity_date)}
+                                target={plan.dividends_at_maturity}
+                                capital={t?.total_verified ?? "0"}
+                                earnings={accruedDividends.get(plan.id) ?? "0"}
+                                copies={`${planName.get(plan.plan_type) ?? plan.plan_type}, ${
+                                  plan.contribution_frequency === "one_off"
+                                    ? "one-off deposit"
+                                    : `${formatMoney(plan.contribution_amount)} ${FREQUENCIES[plan.contribution_frequency as keyof typeof FREQUENCIES].toLowerCase()}`
+                                }, ${monthlyRate(plan.interest_rate)}% a month${
+                                  plan.interest_pay_day ? `, interest on day ${plan.interest_pay_day}` : ""
+                                }`}
+                                startDate={formatDate(plan.maturity_date)}
+                              />
+                            ) : (
+                              <span className="flex flex-wrap items-center gap-2">
+                                <Button type="button" variant="secondary" disabled>
+                                  Roll over
+                                </Button>
+                                <span className="text-xs text-zinc-500">Roll over opens when the plan matures on {formatDate(plan.maturity_date)}.</span>
+                              </span>
+                            ))}
+                        </div>
+                      );
+                    })()}
                     {rows.length > 0 && (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
@@ -779,79 +883,6 @@ export default async function MemberPage({
                         </ButtonLink>
                       </div>
                     )}
-                    {(() => {
-                      const planLiquidations = memberLiquidations.filter((l) => l.member_plan_id === plan.id);
-                      const open = planLiquidations.find((l) => ["pending_approval", "returned", "approved"].includes(l.status));
-                      const paid = planLiquidations.find((l) => l.status === "paid");
-                      if (open || paid) {
-                        const l = (open ?? paid)!;
-                        return (
-                          <p className="flex flex-wrap items-center gap-2 border-t border-zinc-100 p-4 text-sm">
-                            Liquidation <span className="font-mono text-xs">{l.liquidation_no}</span> · {formatMoney(l.amount)}
-                            <Badge tone={LIQUIDATION_STATUSES[l.status].tone}>{LIQUIDATION_STATUSES[l.status].label}</Badge>
-                            {l.new_plan_type && (
-                              <span className="text-xs text-zinc-600">
-                                {l.rollover_amount
-                                  ? `Rest (${formatMoney(l.rollover_amount)}) moved to a new ${l.new_plan_name} plan`
-                                  : `Rest goes into a new ${l.new_plan_name} plan when paid`}
-                              </span>
-                            )}
-                            <Link href="/administration/liquidations" className="text-xs underline">
-                              Liquidations
-                            </Link>
-                          </p>
-                        );
-                      }
-                      const planRollovers = rollovers.filter((r) => r.member_plan_id === plan.id);
-                      const rollover = planRollovers.find((r) => r.status === "pending" || r.status === "approved");
-                      if (rollover) {
-                        return (
-                          <p className="flex flex-wrap items-center gap-2 border-t border-zinc-100 p-4 text-sm">
-                            Roll-over <span className="font-mono text-xs">{rollover.rollover_no}</span> · {formatMoney(rollover.capital)}
-                            {rollover.include_earnings && <> plus {formatMoney(rollover.earnings)} earnings</>} for{" "}
-                            {rollover.tenure_months} months
-                            <Badge tone={ROLLOVER_STATUSES[rollover.status].tone}>{ROLLOVER_STATUSES[rollover.status].label}</Badge>
-                            <Link href="/administration/liquidations" className="text-xs underline">
-                              Liquidations and roll-overs
-                            </Link>
-                          </p>
-                        );
-                      }
-                      const matured = plan.maturity_date <= todayIso && ["active", "matured"].includes(plan.status);
-                      const type = planTypeOf.get(plan.plan_type);
-                      const rolloverForm = matured && member.status === "approved" && can("plans.rollover.request") && (
-                        <div className="border-t border-zinc-100 p-4">
-                          <RolloverForm
-                            action={requestRollover.bind(null, plan.id)}
-                            tenures={type?.tenure_months ?? null}
-                            target={plan.dividends_at_maturity}
-                            capital={t?.total_verified ?? "0"}
-                            earnings={accruedDividends.get(plan.id) ?? "0"}
-                          />
-                        </div>
-                      );
-                      if (!canLiquidate || !["active", "matured"].includes(plan.status)) return rolloverForm || null;
-                      return (
-                        <>
-                        {rolloverForm}
-                        <div className="border-t border-zinc-100 p-4">
-                          <LiquidationForm
-                            action={requestLiquidation.bind(null, plan.id, null)}
-                            banks={cbnBanks}
-                            planTypes={planTypes}
-                            savings={t?.total_verified ?? "0"}
-                            defaults={{
-                              amount: t?.total_verified ? String(t.total_verified) : "",
-                              beneficiary_account_name: [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(" "),
-                              bank_code: member.bank_code,
-                              bank_name: member.bank_name,
-                              bank_account_no: member.bank_account_no,
-                            }}
-                          />
-                        </div>
-                        </>
-                      );
-                    })()}
                   </div>
                 );
               })}
