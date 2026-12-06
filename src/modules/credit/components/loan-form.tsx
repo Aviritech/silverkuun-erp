@@ -222,25 +222,30 @@ export function LoanForm({
                 </Field>
               </>
             )}
-            <Field
-              label="Account officer"
-              error={e.account_officer_id}
-              hint={branchId ? undefined : `Choose the ${applicantType === "member" ? "member" : "branch"} first.`}
-            >
-              <Select
-                name="account_officer_id"
-                required
-                key={branchId ?? "none"}
-                defaultValue={loan?.account_officer_id ?? (officers.some((o) => o.id === defaultOfficerId) ? defaultOfficerId : "")}
+            {creating ? (
+              // The Branch Manager who starts the application is its loan officer.
+              <input type="hidden" name="account_officer_id" value={defaultOfficerId ?? ""} />
+            ) : (
+              <Field
+                label="Account officer"
+                error={e.account_officer_id}
+                hint={branchId ? undefined : `Choose the ${applicantType === "member" ? "member" : "branch"} first.`}
               >
-                <option value="">Choose</option>
-                {officers.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.full_name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+                <Select
+                  name="account_officer_id"
+                  required
+                  key={branchId ?? "none"}
+                  defaultValue={loan?.account_officer_id ?? (officers.some((o) => o.id === defaultOfficerId) ? defaultOfficerId : "")}
+                >
+                  <option value="">Choose</option>
+                  {officers.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.full_name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            )}
             <Field label="Phone number" error={e.phone}>
               <Input name="phone" key={`phone-${prefillKey}`} defaultValue={fromFile("phone")} required />
             </Field>

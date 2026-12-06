@@ -44,7 +44,7 @@ const terms = {
 const quarterly = (v: { repayment_frequency: string; tenor_months: number }) =>
   v.repayment_frequency !== "quarterly" || v.tenor_months % 3 === 0;
 
-export const APPLICANT_TYPES = { member: "A member", non_member: "Not a member" } as const;
+export const APPLICANT_TYPES = { member: "A member", non_member: "Walk-in customer (not a member yet)" } as const;
 
 export const loanSchema = z
   .object({
