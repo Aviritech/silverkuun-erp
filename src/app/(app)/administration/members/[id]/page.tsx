@@ -895,7 +895,7 @@ export default async function MemberPage({
         <Card
           title="Loans"
           actions={
-            can("credit.manage") && (
+            can("credit.initiate") && (
               <ButtonLink href={`/credit/loans/new?member=${member.id}`} variant="secondary">
                 New loan application
               </ButtonLink>

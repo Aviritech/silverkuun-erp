@@ -47,7 +47,11 @@ export type Loan = {
   id: string;
   loan_no: string;
   branch_id: string;
-  member_id: string;
+  /** Null when the applicant is not a member; their details are in the applicant_* fields. */
+  member_id: string | null;
+  applicant_name: string | null;
+  applicant_bank_name: string | null;
+  applicant_bank_account_no: string | null;
   product_code: string;
   status: LoanStatus;
   account_officer_id: string;
@@ -110,7 +114,7 @@ export type LoanBookRow = {
   loan_no: string;
   branch_id: string;
   region_id: string;
-  member_id: string;
+  member_id: string | null;
   member_name: string;
   membership_no: string | null;
   product_code: string;
@@ -333,6 +337,17 @@ export async function staffNameLookup(ids: (string | null | undefined)[]): Promi
   return (id) => (id ? (names.get(id) ?? "Another staff member") : "—");
 }
 
+/** The member a loan is for; null when the applicant is not a member. */
+export type LoanMember = {
+  id: string;
+  first_name: string;
+  middle_name: string | null;
+  last_name: string;
+  membership_no: string | null;
+  phone: string;
+  address: string;
+};
+
 export async function getLoanBundle(id: string) {
   const supabase = await createClient();
   const { data, error } = await supabase.from("loans").select("*").eq("id", id).maybeSingle();
@@ -343,9 +358,11 @@ export async function getLoanBundle(id: string) {
   const [position, member, product, guarantors, collaterals, documents, schedule, repayments, restructures, reminders, history, checklist, review, penalties] =
     await Promise.all([
       rows<LoanBookRow[]>(supabase.from("loan_book").select("*").eq("id", id)),
-      rows<{ id: string; first_name: string; middle_name: string | null; last_name: string; membership_no: string | null; phone: string; address: string }>(
-        supabase.from("members").select("id, first_name, middle_name, last_name, membership_no, phone, address").eq("id", loan.member_id).single(),
-      ),
+      loan.member_id
+        ? rows<LoanMember>(
+            supabase.from("members").select("id, first_name, middle_name, last_name, membership_no, phone, address").eq("id", loan.member_id).single(),
+          )
+        : Promise.resolve(null),
       rows<LoanProduct>(supabase.from("loan_products").select("*").eq("code", loan.product_code).single()),
       rows<Guarantor[]>(supabase.from("loan_guarantors").select("*").eq("loan_id", id).order("created_at")),
       rows<Collateral[]>(supabase.from("loan_collaterals").select("*").eq("loan_id", id).order("created_at")),
@@ -358,7 +375,7 @@ export async function getLoanBundle(id: string) {
         supabase
           .from("loans")
           .select("id, loan_no, status, approved_amount, amount_requested, created_at")
-          .eq("member_id", loan.member_id)
+          .eq("member_id", loan.member_id ?? "00000000-0000-0000-0000-000000000000")
           .neq("id", id)
           .order("created_at", { ascending: false }),
       ),
@@ -397,7 +414,7 @@ export async function getLoanBundle(id: string) {
     loan,
     position: position[0] ?? null,
     member,
-    memberName: [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(" "),
+    memberName: member ? [member.first_name, member.middle_name, member.last_name].filter(Boolean).join(" ") : (loan.applicant_name ?? "Applicant"),
     product,
     guarantors,
     collaterals,

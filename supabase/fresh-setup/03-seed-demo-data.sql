@@ -450,9 +450,11 @@ end $$;
 create function pg_temp.new_loan(p_id uuid, p_member uuid, p_product text, p_amount numeric, p_tenor int, p_method text, p_rate numeric,
   p_category text, p_purpose text) returns void language plpgsql as $$
 begin
-  perform pg_temp.as_role('credit_officer', (select branch_id from public.members where id = p_member));
+  -- The Branch Manager starts the application and hands it to the branch's account officer, who completes it.
+  perform pg_temp.as_role('branch_manager', (select branch_id from public.members where id = p_member));
   insert into public.loans (id, branch_id, member_id, product_code, phone, address, address_landmark, customer_category, employer_name, occupation,
-    monthly_income, amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode)
+    monthly_income, amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode,
+    account_officer_id, first_repayment_date)
   select p_id, m.branch_id, m.id, p_product, m.phone, m.address,
          (array['Opposite First Bank', 'Behind the central market', 'Beside the filling station', 'Near the police post'])[1 + abs(hashtext(p_id::text)) % 4],
          p_category,
@@ -460,8 +462,11 @@ begin
          case when p_category = 'salary_earner' then 'Teacher' else 'Trader' end,
          case when p_category = 'salary_earner' then 420000 else 900000 end,
          p_amount, p_purpose, p_tenor, 'monthly', p_rate, 'per_month', p_method,
-         case when p_category = 'salary_earner' then 'salary_deduction' else 'bank_transfer' end
+         case when p_category = 'salary_earner' then 'salary_deduction' else 'bank_transfer' end,
+         (select s.id from public.staff s where s.email = pg_temp.staff_for('credit_officer', m.branch_id)),
+         current_date + 30
   from public.members m where m.id = p_member;
+  perform pg_temp.as_role('credit_officer', (select branch_id from public.members where id = p_member));
   insert into public.loan_documents (loan_id, branch_id, document_type, file_name, storage_path, mime_type, size_bytes)
   select p_id, l.branch_id, 'application_form', 'application-form.pdf', l.branch_id || '/' || l.id || '/seed-form.pdf', 'application/pdf', 1024
   from public.loans l where l.id = p_id;
@@ -503,6 +508,12 @@ end $$;
 create function pg_temp.disburse_loan(p_loan uuid, p_txn uuid, p_days_ago int) returns void language plpgsql as $$
 declare v_branch uuid := (select branch_id from public.loans where id = p_loan);
 begin
+  -- Loans paid out in the past start repaying one period after the payout, not on the date asked for on the form.
+  if p_days_ago > 0 then
+    perform app.begin_workflow();
+    update public.loans set first_repayment_date = null where id = p_loan;
+    perform app.end_workflow();
+  end if;
   perform pg_temp.as_role('regional_accountant', v_branch);
   insert into public.finance_transactions (id, direction, transaction_type, txn_date, amount, bank_account_id, member_id, loan_id,
     counterparty, reference, description, branch_id)

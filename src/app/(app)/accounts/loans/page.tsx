@@ -28,19 +28,22 @@ export default async function LoansToDisbursePage() {
   const [{ data, error }, org] = await Promise.all([
     supabase
       .from("loans")
-      .select("id, loan_no, branch_id, approved_amount, approved_at, disbursement_txn_id, disbursement_txn_no, disbursement_status, members(first_name, middle_name, last_name), loan_products(name)")
+      .select("id, loan_no, branch_id, approved_amount, approved_at, disbursement_txn_id, disbursement_txn_no, disbursement_status, applicant_name, members(first_name, middle_name, last_name), loan_products(name)")
       .eq("status", "approved")
       .order("approved_at"),
     listOrg(),
   ]);
   if (error) throw dbFailure(error);
   type Raw = Omit<Approved, "member_name" | "product_name"> & {
-    members: { first_name: string; middle_name: string | null; last_name: string };
+    applicant_name: string | null;
+    members: { first_name: string; middle_name: string | null; last_name: string } | null;
     loan_products: { name: string };
   };
   const loans: Approved[] = (data as unknown as Raw[]).map((l) => ({
     ...l,
-    member_name: [l.members.first_name, l.members.middle_name, l.members.last_name].filter(Boolean).join(" "),
+    member_name: l.members
+      ? [l.members.first_name, l.members.middle_name, l.members.last_name].filter(Boolean).join(" ")
+      : `${l.applicant_name ?? "Applicant"} (not a member)`,
     product_name: l.loan_products.name,
   }));
   const branches = new Map(org.branches.map((b) => [b.id, b]));

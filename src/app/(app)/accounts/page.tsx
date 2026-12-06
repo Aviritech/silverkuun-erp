@@ -18,7 +18,7 @@ const STEPS = [
   { title: "Capture", text: "Member, amount, date and evidence" },
   { title: "Identify", text: "Linked to the savings plan, loan or supplier" },
   { title: "Classify", text: "The posting rule picks the accounts" },
-  { title: "Approve", text: "Someone else approves; Internal Audit approves payments" },
+  { title: "Review and upload", text: "Someone else reviews; Internal Audit approves payments" },
   { title: "Post", text: "A balanced journal updates the ledger" },
   { title: "Reconcile", text: "Matched to the bank statement" },
 ];

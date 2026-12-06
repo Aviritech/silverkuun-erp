@@ -37,7 +37,7 @@ export default async function RemindersPage() {
   const [reminders, members] = await Promise.all([
     ids.length ? supabase.from("loan_reminders").select("*").in("loan_id", ids).order("sent_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
     ids.length
-      ? supabase.from("members").select("id, first_name").in("id", [...new Set(ids.map((id) => byId.get(id)!.member_id))])
+      ? supabase.from("members").select("id, first_name").in("id", [...new Set(ids.map((id) => byId.get(id)!.member_id).filter(Boolean))])
       : Promise.resolve({ data: [], error: null }),
   ]);
   if (reminders.error) throw dbFailure(reminders.error);
@@ -97,7 +97,7 @@ export default async function RemindersPage() {
                     action={recordReminder.bind(null, l.id)}
                     kind="overdue"
                     amount={l.overdue_amount}
-                    message={`Dear ${firstName.get(l.member_id) ?? "customer"}, your Silverkuun loan ${l.loan_no} has ${formatMoney(l.overdue_amount)} overdue. Please pay today to avoid further charges. Thank you.`}
+                    message={`Dear ${(l.member_id && firstName.get(l.member_id)) || l.member_name?.split(" ")[0] || "customer"}, your Silverkuun loan ${l.loan_no} has ${formatMoney(l.overdue_amount)} overdue. Please pay today to avoid further charges. Thank you.`}
                   />
                 )}
               </li>
@@ -137,7 +137,7 @@ export default async function RemindersPage() {
                       kind="upcoming"
                       dueDate={i.due_date}
                       amount={i.outstanding}
-                      message={`Dear ${firstName.get(l.member_id) ?? "customer"}, a reminder that ${formatMoney(i.outstanding)} on your Silverkuun loan ${l.loan_no} is due on ${formatDate(i.due_date)}. Thank you.`}
+                      message={`Dear ${(l.member_id && firstName.get(l.member_id)) || l.member_name?.split(" ")[0] || "customer"}, a reminder that ${formatMoney(i.outstanding)} on your Silverkuun loan ${l.loan_no} is due on ${formatDate(i.due_date)}. Thank you.`}
                     />
                   )}
                 </li>

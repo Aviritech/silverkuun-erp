@@ -11,7 +11,7 @@ import { listOfficers, listProducts, officersFor } from "@/modules/credit/querie
 
 export default async function NewLoanPage({ searchParams }: { searchParams: Promise<{ member?: string }> }) {
   const staff = await requireModule(creditModule);
-  if (!staff.permissions.has("credit.manage")) notFound();
+  if (!staff.permissions.has("credit.initiate")) notFound();
   const { member } = await searchParams;
   const supabase = await createClient();
   const [org, products, officers, members] = await Promise.all([
@@ -20,13 +20,13 @@ export default async function NewLoanPage({ searchParams }: { searchParams: Prom
     listOfficers(),
     supabase
       .from("members")
-      .select("id, first_name, middle_name, last_name, membership_no, branch_id, phone, address")
+      .select("id, first_name, middle_name, last_name, membership_no, branch_id, phone, address, address_landmark, occupation, employer_name, employer_address")
       .eq("status", "approved")
       .order("last_name")
       .limit(2000),
   ]);
   if (members.error) throw dbFailure(members.error);
-  const branches = org.branches.filter((b) => staff.permissions.hasForBranch("credit.manage", b));
+  const branches = org.branches.filter((b) => staff.permissions.hasForBranch("credit.initiate", b));
   const choices: MemberChoice[] = members.data
     .filter((m) => branches.some((b) => b.id === m.branch_id))
     .map((m) => ({
@@ -36,6 +36,10 @@ export default async function NewLoanPage({ searchParams }: { searchParams: Prom
       branch_id: m.branch_id,
       phone: m.phone,
       address: m.address,
+      address_landmark: m.address_landmark,
+      occupation: m.occupation,
+      employer_name: m.employer_name,
+      employer_address: m.employer_address,
     }));
   const preselected = choices.find((m) => m.id === member);
 
@@ -43,24 +47,19 @@ export default async function NewLoanPage({ searchParams }: { searchParams: Prom
     <div className="max-w-4xl">
       <PageHeader
         title="New loan application"
-        description="Capture the customer's request, employment and terms. Guarantors, collateral and documents are added on the next page, then the application goes to a credit analyst for appraisal."
+        description="Choose the loan type and say whether the applicant is a member. A member's details come from their file; for anyone else, type them in. The account officer then adds guarantors, collateral and documents and sends it to a credit analyst."
       />
       <Card>
         <LoanForm
           action={saveLoan.bind(null, null)}
           products={products}
           members={preselected ? [preselected] : choices}
+          branches={preselected ? undefined : branches.map((b) => ({ id: b.id, name: b.name }))}
           officersByBranch={Object.fromEntries(branches.map((b) => [b.id, officersFor(officers, b)]))}
           branchName={Object.fromEntries(org.branches.map((b) => [b.id, b.name]))}
-          defaultOfficerId={staff.id}
           submitLabel="Save draft"
         />
       </Card>
-      {choices.length === 0 && (
-        <p className="mt-4 text-sm text-zinc-600">
-          There are no approved members in your branches yet. Loans are raised for members whose files Operations has had approved.
-        </p>
-      )}
     </div>
   );
 }

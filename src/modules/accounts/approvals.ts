@@ -13,7 +13,7 @@ import { decisionPermissions, linesCreditMember, MEMBER_CREDIT_PERMISSION, recei
 export type ApprovalKind = "approve_transaction" | "pay" | "approve_bill" | "post_journal";
 
 export const APPROVAL_KINDS: Record<ApprovalKind, { label: string; verb: string }> = {
-  approve_transaction: { label: "Receipts and payment requests to approve", verb: "Review" },
+  approve_transaction: { label: "Receipts to confirm and payment requests to review and upload", verb: "Review" },
   pay: { label: "Payments approved by Internal Audit, ready to pay", verb: "Pay" },
   approve_bill: { label: "Supplier bills to approve", verb: "Review" },
   post_journal: { label: "Journals to post", verb: "Review" },

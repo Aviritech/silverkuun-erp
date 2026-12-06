@@ -13,7 +13,7 @@ export default async function EditLoanPage({ params }: { params: Promise<{ id: s
   const [bundle, org, products, officers] = await Promise.all([getLoanBundle(id), listOrg(), listProducts(), listOfficers()]);
   if (!bundle) notFound();
   const branch = org.branches.find((b) => b.id === bundle.loan.branch_id)!;
-  if (!["draft", "returned"].includes(bundle.loan.status) || !staff.permissions.hasForBranch("credit.manage", branch)) notFound();
+  if (!["draft", "returned"].includes(bundle.loan.status) || !(staff.permissions.hasForBranch("credit.manage", branch) || staff.permissions.hasForBranch("credit.initiate", branch))) notFound();
 
   return (
     <div className="max-w-4xl">

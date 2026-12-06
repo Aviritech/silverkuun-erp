@@ -78,15 +78,17 @@ type Loan = { id: string; status: string; loan_no: string; branch_id: string };
 
 async function draftLoan(
   fields: Partial<{ amount: number; tenor: number; frequency: string; rate: number; method: string; product: string; member: string }> = {},
-  by = CREDIT_OFFICER,
+  by = BRANCH_MANAGER,
 ): Promise<Loan> {
   return (
     await q<Loan>(
       by,
       `insert into loans (branch_id, member_id, product_code, phone, address, customer_category, employer_name, monthly_income,
-         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode)
+         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode,
+         account_officer_id, first_repayment_date)
        values ($1, $2, $3, '08030000000', '1 Marina, Lagos', 'salary_earner', 'Lagos State Govt', 350000, $4, 'School fees', $5, $6,
-         $7, 'per_month', $8, 'salary_deduction')
+         $7, 'per_month', $8, 'salary_deduction',
+         '00000000-0000-0000-0000-0000000000c1', current_date + 30)
        returning id, status, loan_no, branch_id`,
       [
         lagos,

@@ -3,7 +3,7 @@ export const FINANCE_STATUSES = {
   submitted: { label: "Awaiting approval", tone: "amber" },
   returned: { label: "Returned", tone: "red" },
   rejected: { label: "Rejected", tone: "red" },
-  approved: { label: "Approved, awaiting payment", tone: "blue" },
+  approved: { label: "Reviewed, awaiting payment", tone: "blue" },
   posted: { label: "Posted", tone: "green" },
   reversed: { label: "Reversed", tone: "gray" },
 } as const;
