@@ -49,7 +49,7 @@ export default async function AccountsApprovalsPage() {
         description="Everything waiting for you to approve, pay or post, oldest first. Nobody approves or pays their own request; the database refuses it."
       />
       <StatGrid>
-        <StatCard label="To approve" icon="check" value={totalOf("approve_transaction").length + totalOf("approve_bill").length} hint="Receipts, payment requests and supplier bills" />
+        <StatCard label="To review" icon="check" value={totalOf("approve_transaction").length + totalOf("approve_bill").length} hint="Receipts, payment requests and supplier bills" />
         <StatCard label="Ready to pay" icon="bank" value={totalOf("pay").length} hint="Approved by Internal Audit" />
         <StatCard label="Journals to post" icon="bill" value={totalOf("post_journal").length} hint="Drafts prepared by someone else" />
         <StatCard label="Your requests in progress" icon="clock" value={own.length} hint="Waiting for someone else, or returned to you" />

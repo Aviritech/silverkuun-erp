@@ -23,7 +23,6 @@ const optionalText = z
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a date");
 const today = () => new Date().toISOString().slice(0, 10);
 const futureDate = isoDate.refine((d) => d > today(), "Choose a date after today");
-const optionalFutureDate = futureDate.nullable().or(z.literal("").transform(() => null));
 const money = z.coerce.number("Enter an amount").positive("Enter an amount above zero").multipleOf(0.01, "Use at most two decimal places");
 const optionalMoney = z.coerce
   .number()
@@ -45,9 +44,16 @@ const terms = {
 const quarterly = (v: { repayment_frequency: string; tenor_months: number }) =>
   v.repayment_frequency !== "quarterly" || v.tenor_months % 3 === 0;
 
+export const APPLICANT_TYPES = { member: "A member", non_member: "Not a member" } as const;
+
 export const loanSchema = z
   .object({
-    member_id: z.guid("Choose the customer"),
+    applicant_type: z.enum(keys(APPLICANT_TYPES), "Say whether the applicant is a member"),
+    member_id: z.guid("Choose the member").nullable().or(z.literal("").transform(() => null)),
+    branch_id: z.guid("Choose the branch").nullable().or(z.literal("").transform(() => null)),
+    applicant_name: optionalText.pipe(z.string().max(200, "Keep the name under 200 characters").nullable()),
+    applicant_bank_name: optionalText,
+    applicant_bank_account_no: optionalText.pipe(z.string().regex(/^\d{10}$/, "Enter the 10-digit account number").nullable()),
     product_code: z.string().min(1, "Choose a loan product"),
     account_officer_id: z.guid("Choose the account officer"),
     phone: z.string().trim().min(7, "Enter a phone number"),
@@ -62,9 +68,12 @@ export const loanSchema = z
     purpose: z.string().trim().min(3, "Say what the loan is for"),
     ...terms,
     repayment_mode: z.enum(keys(REPAYMENT_MODES), "Choose how it will be repaid"),
-    first_repayment_date: optionalFutureDate,
+    first_repayment_date: futureDate,
   })
-  .refine(quarterly, { path: ["tenor_months"], message: "A quarterly loan runs for a whole number of quarters" });
+  .refine(quarterly, { path: ["tenor_months"], message: "A quarterly loan runs for a whole number of quarters" })
+  .refine((v) => v.applicant_type !== "member" || !!v.member_id, { path: ["member_id"], message: "Choose the member" })
+  .refine((v) => v.applicant_type !== "non_member" || !!v.applicant_name, { path: ["applicant_name"], message: "Enter the applicant's full name" })
+  .refine((v) => v.applicant_type !== "non_member" || !!v.branch_id, { path: ["branch_id"], message: "Choose the branch" });
 export type LoanInput = z.infer<typeof loanSchema>;
 
 export const guarantorSchema = z.object({

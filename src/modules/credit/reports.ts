@@ -227,7 +227,7 @@ const disbursements: ReportDefinition = {
         approved_count: a.length,
         approved_amount: round2(a.reduce((s, l) => s + n(l.approved_amount), 0)),
         disbursed_count: d.length,
-        customers: new Set(d.map((l) => l.member_id)).size,
+        customers: new Set(d.map((l) => l.member_id ?? l.id)).size,
         disbursed_amount: round2(d.reduce((s, l) => s + n(l.approved_amount), 0)),
         outstanding_principal: round2(d.reduce((s, l) => s + n(l.outstanding_principal), 0)),
         outstanding_interest: round2(d.reduce((s, l) => s + n(l.outstanding_interest), 0)),
@@ -245,7 +245,7 @@ const disbursements: ReportDefinition = {
         { key: "outstanding_principal", label: "Principal still owed", kind: "money" },
         { key: "outstanding_interest", label: "Interest still owed", kind: "money" },
       ],
-      rows: rows.length ? [...rows, { ...totalRow(rows, "Total", sums), customers: new Set(disbursed.map((l) => l.member_id)).size }] : [],
+      rows: rows.length ? [...rows, { ...totalRow(rows, "Total", sums), customers: new Set(disbursed.map((l) => l.member_id ?? l.id)).size }] : [],
       notes: ["Approved counts loans approved in the period; disbursed counts loans Accounts paid out in the period. Amounts owed are as at today."],
     };
   },

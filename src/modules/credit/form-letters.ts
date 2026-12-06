@@ -27,7 +27,7 @@ export async function getFormLetter(loanId: string) {
 
   const application: ApplicationPrint = {
     name,
-    membershipNo: member.membership_no,
+    membershipNo: member?.membership_no ?? null,
     gender: extras.gender,
     dateOfBirth: extras.date_of_birth,
     email: extras.email,
@@ -86,7 +86,7 @@ export async function getFormLetter(loanId: string) {
 
   const checklistPrint: ChecklistPrint = {
     name,
-    membershipNo: member.membership_no,
+    membershipNo: member?.membership_no ?? null,
     answers: Object.fromEntries(checklist.map((c) => [c.item_code, { answer: c.answer, remark: c.remark }])),
     reviewerName: review ? staffName(review.reviewed_by) : null,
     reviewedAt: review?.reviewed_at ?? null,
@@ -104,7 +104,7 @@ export async function getFormLetter(loanId: string) {
   };
 
   const gaps = [
-    !member.membership_no && "The member's membership number",
+    member && !member.membership_no && "The member's membership number",
     form !== "kuun_asset" && !loan.form_details.bvn && "The customer's BVN",
     !manager && "A Branch Manager for this branch",
   ].filter(Boolean) as string[];
@@ -112,8 +112,10 @@ export async function getFormLetter(loanId: string) {
   return { loan, form, definition: FORMS[form], application, guarantor, guarantors, checklist: checklistPrint, gaps };
 }
 
-async function memberExtras(memberId: string): Promise<MemberExtras> {
+async function memberExtras(memberId: string | null): Promise<MemberExtras> {
+  const none = { gender: null, date_of_birth: null, email: null, nin: null, id_type: null, id_number: null };
+  if (!memberId) return none;
   const supabase = await createClient();
   const { data } = await supabase.from("members").select("gender, date_of_birth, email, nin, id_type, id_number").eq("id", memberId).maybeSingle();
-  return (data as MemberExtras | null) ?? { gender: null, date_of_birth: null, email: null, nin: null, id_type: null, id_number: null };
+  return (data as MemberExtras | null) ?? none;
 }

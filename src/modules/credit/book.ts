@@ -94,15 +94,20 @@ export function portfolio(loans: LoanBookRow[]) {
   const overdue = live.reduce((s, l) => s + n(l.overdue_amount), 0);
   const penalty = live.reduce((s, l) => s + n(l.penalty_outstanding), 0);
   const par = (days: number) => live.filter((l) => l.days_past_due > days).reduce((s, l) => s + n(l.outstanding_principal), 0);
+  // Balance of defaulters (BOD): everything still owed (principal, interest and late penalty) on loans that are behind.
+  const defaulting = live.filter((l) => l.days_past_due > 0);
+  const bod = defaulting.reduce((s, l) => s + n(l.outstanding_principal) + n(l.outstanding_interest) + n(l.penalty_outstanding), 0);
   const provision = live.reduce((s, l) => s + n(l.outstanding_principal) * arrearsBucket(l.days_past_due).provision, 0);
   return {
     loans: live.length,
-    customers: new Set(live.map((l) => l.member_id)).size,
+    customers: new Set(live.map((l) => l.member_id ?? l.id)).size,
     principal: round2(principal),
     interest: round2(interest),
     overdue: round2(overdue),
     penalty: round2(penalty),
-    overdueLoans: live.filter((l) => l.days_past_due > 0).length,
+    overdueLoans: defaulting.length,
+    bod: round2(bod),
+    defaulters: new Set(defaulting.map((l) => l.member_id ?? l.id)).size,
     par1: round2(par(0)),
     par30: round2(par(30)),
     par60: round2(par(60)),

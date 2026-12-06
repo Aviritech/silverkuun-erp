@@ -32,7 +32,7 @@ export default async function LoansPage({ searchParams }: { searchParams: Promis
       <PageHeader
         title="Loans"
         description="Every application and loan in the branches you cover, from draft to fully repaid."
-        actions={staff.permissions.has("credit.manage") && <ButtonLink href="/credit/loans/new">New application</ButtonLink>}
+        actions={staff.permissions.has("credit.initiate") && <ButtonLink href="/credit/loans/new">New application</ButtonLink>}
       />
       <form className="mb-4 flex flex-wrap gap-3" role="search">
         <div className="min-w-56 flex-1">

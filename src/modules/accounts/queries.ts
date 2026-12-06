@@ -160,7 +160,7 @@ export type LoanOption = {
   id: string;
   loan_no: string;
   branch_id: string;
-  member_id: string;
+  member_id: string | null;
   member_name: string;
   status: "approved" | "active";
   approved_amount: string;
@@ -172,7 +172,7 @@ export type LoanOption = {
 export async function listLoanOptions(): Promise<LoanOption[]> {
   const supabase = await createClient();
   const data = await rows<
-    { id: string; loan_no: string; branch_id: string; member_id: string; member_name: string; status: "approved" | "active"; approved_amount: string; outstanding_principal: string; outstanding_interest: string; overdue_amount: string }[]
+    { id: string; loan_no: string; branch_id: string; member_id: string | null; member_name: string; status: "approved" | "active"; approved_amount: string; outstanding_principal: string; outstanding_interest: string; overdue_amount: string }[]
   >(
     supabase
       .from("loan_book")

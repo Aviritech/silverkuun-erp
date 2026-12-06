@@ -65,7 +65,12 @@ async function run(fn: string, args: Record<string, unknown>, loanId: string): P
 // ---------------------------------------------------------------------------
 
 const LOAN_FIELDS = [
+  "applicant_type",
   "member_id",
+  "branch_id",
+  "applicant_name",
+  "applicant_bank_name",
+  "applicant_bank_account_no",
   "product_code",
   "account_officer_id",
   "phone",
@@ -87,6 +92,42 @@ const LOAN_FIELDS = [
   "first_repayment_date",
 ] as const;
 
+/** Checks an uploaded loan file's type and size; returns the problem, if any. */
+function loanFileProblem(file: File): string | null {
+  if (!(ALLOWED_LOAN_UPLOAD_TYPES as readonly string[]).includes(file.type)) return "Upload a PDF, JPEG or PNG";
+  if (file.size > MAX_LOAN_UPLOAD_BYTES) return "Files can be at most 10 MB";
+  return null;
+}
+
+/** Stores a file against a loan and records it as one of the loan's documents. Returns the error, if any. */
+async function storeLoanFile(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  loan: { id: string; branch_id: string },
+  documentType: string,
+  file: File,
+): Promise<string | null> {
+  const safeName = file.name.replace(/[^\w.-]+/g, "_").slice(-100);
+  const storagePath = `${loan.branch_id}/${loan.id}/${randomUUID()}-${safeName}`;
+  const upload = await supabase.storage.from("loan-documents").upload(storagePath, file, { contentType: file.type, upsert: false });
+  if (upload.error) return friendlyDbError({ message: upload.error.message });
+  const { error } = await supabase.from("loan_documents").insert({
+    loan_id: loan.id,
+    branch_id: loan.branch_id,
+    document_type: documentType,
+    file_name: file.name.slice(0, 200),
+    storage_path: storagePath,
+    mime_type: file.type,
+    size_bytes: file.size,
+  });
+  return error ? friendlyDbError(error) : null;
+}
+
+/** Whether the form sent a file under `key`, without reading it (reading a staged file uses it up). */
+function hasFile(formData: FormData, key: string) {
+  const v = formData.get(key);
+  return v instanceof File ? v.size > 0 : typeof v === "string" && v.length > 0;
+}
+
 export async function saveLoan(id: string | null, _prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireModule(creditModule);
   const parsed = loanSchema.safeParse(formObject(formData, LOAN_FIELDS));
@@ -94,13 +135,26 @@ export async function saveLoan(id: string | null, _prev: ActionState, formData: 
   const productCode = String(formData.get("product_code") ?? "");
   const form = productCode ? await productForm(supabase, productCode) : null;
   const extra = details(form?.application, formData);
-  if (!parsed.success || "fieldErrors" in extra) {
-    return { fieldErrors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...("fieldErrors" in extra ? extra.fieldErrors : {}) } };
+  // A new application needs the applicant's passport photograph.
+  const passportMissing = !id && !hasFile(formData, "passport");
+  if (!parsed.success || "fieldErrors" in extra || passportMissing) {
+    return {
+      fieldErrors: {
+        ...(parsed.success ? {} : fieldErrors(parsed.error)),
+        ...("fieldErrors" in extra ? extra.fieldErrors : {}),
+        ...(passportMissing ? { passport: "Upload the applicant's passport photograph" } : {}),
+      },
+    };
   }
   const form_details = extra.details;
+  const { applicant_type, member_id, branch_id, applicant_name, applicant_bank_name, applicant_bank_account_no, ...terms } = parsed.data;
+  const nonMember = { applicant_name, applicant_bank_name, applicant_bank_account_no };
 
   if (id) {
-    const { member_id: _m, ...changes } = parsed.data;
+    // Who the loan is for and its branch are fixed once the application exists; a non-member's details can be corrected.
+    const { data: current } = await supabase.from("loans").select("member_id").eq("id", id).maybeSingle();
+    if (!current) return { error: "Loan not found." };
+    const changes = current.member_id ? terms : { ...terms, ...nonMember };
     const { data, error } = await supabase.from("loans").update({ ...changes, form_details }).eq("id", id).select("id");
     if (error) return { error: friendlyDbError(error) };
     if (!data?.length) return { error: "You can't edit this application right now." };
@@ -108,17 +162,30 @@ export async function saveLoan(id: string | null, _prev: ActionState, formData: 
     redirect(loanPath(id));
   }
 
-  const { data: member } = await supabase.from("members").select("branch_id").eq("id", parsed.data.member_id).maybeSingle();
-  if (!member) return { fieldErrors: { member_id: "Choose an approved member" } };
-  // branch_id is set from the member by the database; it is sent only to satisfy NOT NULL.
+  const passport = await formFile(formData, "passport");
+  if (!passport) return { fieldErrors: { passport: "Upload the applicant's passport photograph" } };
+  const problem = passport.type.startsWith("image/") ? loanFileProblem(passport) : "Upload the photograph as a JPEG or PNG";
+  if (problem) return { fieldErrors: { passport: problem } };
+
+  let row;
+  if (applicant_type === "member") {
+    const { data: member } = await supabase.from("members").select("branch_id").eq("id", member_id).maybeSingle();
+    if (!member) return { fieldErrors: { member_id: "Choose an approved member" } };
+    // branch_id is set from the member by the database too.
+    row = { ...terms, member_id, branch_id: member.branch_id };
+  } else {
+    row = { ...terms, ...nonMember, member_id: null, branch_id };
+  }
   const { data, error } = await supabase
     .from("loans")
-    .insert({ ...parsed.data, form_details, branch_id: member.branch_id, loan_no: "pending" })
-    .select("id")
+    .insert({ ...row, form_details, loan_no: "pending" })
+    .select("id, branch_id")
     .single();
   if (error) return { error: friendlyDbError(error) };
+  const uploadError = await storeLoanFile(supabase, data, "passport_photo", passport);
   revalidatePath("/credit", "layout");
-  redirect(loanPath(data.id));
+  // The application exists either way; if the photo didn't save, it can be added from the loan's page.
+  redirect(uploadError ? `${loanPath(data.id)}?passport=failed` : loanPath(data.id));
 }
 
 export async function addGuarantor(loanId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -170,26 +237,14 @@ export async function uploadLoanDocument(loanId: string, _prev: ActionState, for
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const file = await formFile(formData);
   if (!(file instanceof File) || file.size === 0) return { fieldErrors: { file: "Choose a file to upload" } };
-  if (!(ALLOWED_LOAN_UPLOAD_TYPES as readonly string[]).includes(file.type)) return { fieldErrors: { file: "Upload a PDF, JPEG or PNG" } };
-  if (file.size > MAX_LOAN_UPLOAD_BYTES) return { fieldErrors: { file: "Files can be at most 10 MB" } };
+  const problem = loanFileProblem(file);
+  if (problem) return { fieldErrors: { file: problem } };
 
   const supabase = await createClient();
   const { data: loan } = await supabase.from("loans").select("id, branch_id").eq("id", loanId).maybeSingle();
   if (!loan) return { error: "Loan not found." };
-  const safeName = file.name.replace(/[^\w.-]+/g, "_").slice(-100);
-  const storagePath = `${loan.branch_id}/${loan.id}/${randomUUID()}-${safeName}`;
-  const upload = await supabase.storage.from("loan-documents").upload(storagePath, file, { contentType: file.type, upsert: false });
-  if (upload.error) return { error: friendlyDbError({ message: upload.error.message }) };
-  const { error } = await supabase.from("loan_documents").insert({
-    loan_id: loan.id,
-    branch_id: loan.branch_id,
-    document_type: parsed.data.document_type,
-    file_name: file.name.slice(0, 200),
-    storage_path: storagePath,
-    mime_type: file.type,
-    size_bytes: file.size,
-  });
-  if (error) return { error: friendlyDbError(error) };
+  const error = await storeLoanFile(supabase, loan, parsed.data.document_type, file);
+  if (error) return { error };
   revalidatePath(loanPath(loanId));
   return { ok: true };
 }

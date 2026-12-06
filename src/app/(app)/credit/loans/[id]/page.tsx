@@ -176,6 +176,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
 
   const editable = ["draft", "returned"].includes(loan.status);
   const canManage = can("credit.manage");
+  const canEditApplication = canManage || can("credit.initiate");
   const isPreparer = loan.created_by === staff.id || loan.submitted_by === staff.id || loan.account_officer_id === staff.id;
   const canAppraise = loan.status === "submitted" && can("credit.appraise") && !isPreparer;
   const canDecide = loan.status === "appraised" && can("credit.approve") && !isPreparer && loan.appraised_by !== staff.id;
@@ -218,6 +219,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
   }
 
   const nextDue = schedule.find((i) => i.status !== "paid");
+  const firstName = member?.first_name ?? memberName.split(" ")[0];
   const overdue = position && Number(position.overdue_amount) > 0;
 
   return (
@@ -227,9 +229,13 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
         description={
           <span className="flex flex-wrap items-center gap-2">
             <Badge tone={status.tone}>{status.label}</Badge>
-            <Link href={`/administration/members/${member.id}`} className="underline">
-              {memberName}
-            </Link>
+            {member ? (
+              <Link href={`/administration/members/${member.id}`} className="underline">
+                {memberName}
+              </Link>
+            ) : (
+              <span>{memberName} (not a member)</span>
+            )}
             <span>· {product.name}</span>
             <span>· {branch.name}</span>
           </span>
@@ -251,7 +257,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
                 Offer letter
               </ButtonLink>
             )}
-            {editable && canManage && (
+            {editable && canEditApplication && (
               <ButtonLink href={`/credit/loans/${loan.id}/edit`} variant="secondary">
                 Edit application
               </ButtonLink>
@@ -341,6 +347,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
             />
           )}
           {loan.status === "submitted" && isPreparer && <p className="text-sm text-zinc-600">Waiting for a credit analyst to appraise it.</p>}
+          {canAppraise && <p className="text-sm text-zinc-600">Check the application below. The appraisal and Return to officer are at the bottom of the page.</p>}
           {loan.status === "appraised" && !canDecide && <p className="text-sm text-zinc-600">Waiting for the Head of Credit to decide.</p>}
           {loan.status === "credit_approved" && !canBusinessDecide && (
             <p className="text-sm text-zinc-600">Approved by the Head of Credit and waiting for the Head of Business.</p>
@@ -351,7 +358,7 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
               {loan.disbursement_txn_no ? ` (${loan.disbursement_txn_no}, ${loan.disbursement_status})` : ""}.
             </p>
           )}
-          {canReturn && (
+          {canReturn && !canAppraise && (
             <ReasonForm action={returnLoan.bind(null, loan.id)} openLabel="Return to officer" submitLabel="Return" question="What needs correcting?" variant="secondary" />
           )}
           {canCancel && (
@@ -363,24 +370,6 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
         </div>
         {editable && canManage && missing.length > 0 && <p className="mt-2 text-sm text-amber-800">Before submitting, add {missing.join(", ")}.</p>}
       </Card>
-
-      {canAppraise && (
-        <Card title="Credit appraisal">
-          {form && !checklistDone ? (
-            <p className="text-sm text-amber-800">
-              Complete the compliance checklist below, with every required line Yes, before recording the appraisal. If a document is
-              missing, return the application to the account officer.
-            </p>
-          ) : unconfirmed.length > 0 ? (
-            <p className="text-sm text-amber-800">
-              Confirm {unconfirmed.length === 1 ? "the guarantor" : `all ${unconfirmed.length} guarantors`} below before recording the
-              appraisal.
-            </p>
-          ) : (
-            <AppraisalForm action={appraiseLoan.bind(null, loan.id)} amountRequested={loan.amount_requested} />
-          )}
-        </Card>
-      )}
 
       {loan.appraised_at && (
         <Card title="Appraisal">
@@ -437,8 +426,15 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
           <Detail label="Account officer">{staffName(loan.account_officer_id)}</Detail>
           <Detail label="Customer">
             {memberName}
-            {member.membership_no && <span className="block font-mono text-xs text-zinc-500">{member.membership_no}</span>}
+            {member?.membership_no && <span className="block font-mono text-xs text-zinc-500">{member.membership_no}</span>}
+            {!member && <span className="block text-xs text-zinc-500">Not a member</span>}
           </Detail>
+          {!member && loan.applicant_bank_account_no && (
+            <Detail label="Bank account">
+              {loan.applicant_bank_name}
+              <span className="block font-mono text-xs text-zinc-500">{loan.applicant_bank_account_no}</span>
+            </Detail>
+          )}
           <Detail label="Phone">{loan.phone}</Detail>
           <Detail label="Address">
             {loan.address}
@@ -878,8 +874,8 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
                 amount={overdue ? position!.overdue_amount : nextDue.outstanding}
                 message={
                   overdue
-                    ? `Dear ${member.first_name}, your Silverkuun loan ${loan.loan_no} has ${formatMoney(position!.overdue_amount)} overdue. Please pay today to avoid further charges. Thank you.`
-                    : `Dear ${member.first_name}, a reminder that ${formatMoney(nextDue.outstanding)} on your Silverkuun loan ${loan.loan_no} is due on ${formatDate(nextDue.due_date)}. Thank you.`
+                    ? `Dear ${firstName}, your Silverkuun loan ${loan.loan_no} has ${formatMoney(position!.overdue_amount)} overdue. Please pay today to avoid further charges. Thank you.`
+                    : `Dear ${firstName}, a reminder that ${formatMoney(nextDue.outstanding)} on your Silverkuun loan ${loan.loan_no} is due on ${formatDate(nextDue.due_date)}. Thank you.`
                 }
               />
             </div>
@@ -919,6 +915,28 @@ export default async function LoanPage({ params }: { params: Promise<{ id: strin
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {/* The analyst's actions come last, after everything they need to check. */}
+      {canAppraise && (
+        <Card title="Credit appraisal">
+          {form && !checklistDone ? (
+            <p className="text-sm text-amber-800">
+              Complete the compliance checklist above, with every required line Yes, before recording the appraisal. If a document is
+              missing, return the application to the account officer.
+            </p>
+          ) : unconfirmed.length > 0 ? (
+            <p className="text-sm text-amber-800">
+              Confirm {unconfirmed.length === 1 ? "the guarantor" : `all ${unconfirmed.length} guarantors`} above before recording the
+              appraisal.
+            </p>
+          ) : (
+            <AppraisalForm action={appraiseLoan.bind(null, loan.id)} amountRequested={loan.amount_requested} />
+          )}
+          <div className="mt-4 border-t border-zinc-100 pt-4">
+            <ReasonForm action={returnLoan.bind(null, loan.id)} openLabel="Return to officer" submitLabel="Return" question="What needs correcting?" variant="secondary" />
+          </div>
         </Card>
       )}
     </div>

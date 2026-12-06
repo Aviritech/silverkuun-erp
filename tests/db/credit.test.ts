@@ -81,15 +81,17 @@ type Loan = { id: string; status: string; loan_no: string; branch_id: string };
 
 async function draftLoan(
   fields: Partial<{ amount: number; tenor: number; frequency: string; rate: number; method: string; product: string; member: string }> = {},
-  by = CREDIT_OFFICER,
+  by = BRANCH_MANAGER,
 ): Promise<Loan> {
   return (
     await q<Loan>(
       by,
       `insert into loans (branch_id, member_id, product_code, phone, address, customer_category, employer_name, monthly_income,
-         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode)
+         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode,
+         account_officer_id, first_repayment_date)
        values ($1, $2, $3, '08030000000', '1 Marina, Lagos', 'salary_earner', 'Lagos State Govt', 350000, $4, 'School fees', $5, $6,
-         $7, 'per_month', $8, 'salary_deduction')
+         $7, 'per_month', $8, 'salary_deduction',
+         '00000000-0000-0000-0000-0000000000c1', current_date + 30)
        returning id, status, loan_no, branch_id`,
       [
         lagos,
@@ -153,6 +155,13 @@ async function attach(by: string, txn: Txn, kind = "supporting") {
 
 /** Accounts pays the loan out: request, approve, then pay with proof. */
 async function disburse(loan: Loan, amount: number, daysAgo = 0) {
+  // Applications now carry a first repayment date in the future. A loan paid out in the past (to test arrears) is
+  // given the old default instead: the first repayment one period after the payout.
+  if (daysAgo > 0) {
+    await db.exec("set session_replication_role = replica");
+    await db.query("update loans set first_repayment_date = null where id = $1", [loan.id]);
+    await db.exec("set session_replication_role = origin");
+  }
   const txn = (
     await q<Txn>(
       ACCOUNTANT,
@@ -304,6 +313,80 @@ describe("loan applications", () => {
       )
     ).rows[0].id;
     await expect(draftLoan({ member: draftMember })).rejects.toThrow(/approved members/);
+  });
+
+  it("are started only by the Branch Manager, with a first repayment date", async () => {
+    await expect(draftLoan({}, CREDIT_OFFICER)).rejects.toThrow(/row-level security/);
+    await expect(
+      q(
+        BRANCH_MANAGER,
+        `insert into loans (branch_id, member_id, product_code, phone, address, customer_category, amount_requested, purpose,
+           tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode, account_officer_id)
+         values ($1, $2, 'personal', '08030000002', 'Lagos', 'salary_earner', 120000, 'Fees', 4, 'monthly', 2.5, 'per_month', 'flat',
+           'salary_deduction', $3)`,
+        [lagos, memberId, CREDIT_OFFICER],
+      ),
+    ).rejects.toThrow(/first repayment date/);
+    const loan = await draftLoan();
+    // The account officer completes and submits what the Branch Manager started.
+    await q(CREDIT_OFFICER, "update loans set purpose = 'School fees and books' where id = $1", [loan.id]);
+    // The Branch Manager can upload the applicant's passport photograph, but not other documents.
+    const doc = (kind: string) =>
+      q(
+        BRANCH_MANAGER,
+        `insert into loan_documents (loan_id, branch_id, document_type, file_name, storage_path, mime_type, size_bytes)
+         values ($1, $2, $3, 'p.jpg', $4, 'image/jpeg', 1000)`,
+        [loan.id, loan.branch_id, kind, `${loan.branch_id}/${loan.id}/${Math.random()}.jpg`],
+      );
+    await doc("passport_photo");
+    await expect(doc("bank_statement")).rejects.toThrow(/row-level security|only the account officer/);
+    await completeApplication(loan);
+    await q(CREDIT_OFFICER, "select submit_loan($1)", [loan.id]);
+  });
+
+  it("can be for someone who is not a member, named on the application", async () => {
+    const insert = (name: string | null) =>
+      q<Loan & { member_id: string | null }>(
+        BRANCH_MANAGER,
+        `insert into loans (branch_id, member_id, applicant_name, applicant_bank_name, applicant_bank_account_no, product_code, phone,
+           address, customer_category, amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis,
+           interest_method, repayment_mode, account_officer_id, first_repayment_date)
+         values ($1, null, $2, 'Access Bank', '0123456789', 'personal', '08030000002', 'Lagos', 'business_owner', 120000, 'Stock', 4,
+           'monthly', 2.5, 'per_month', 'flat', 'bank_transfer', $3, current_date + 30)
+         returning id, status, loan_no, branch_id, member_id`,
+        [lagos, name, CREDIT_OFFICER],
+      );
+    await expect(insert(null)).rejects.toThrow(/applicant's full name/);
+    const loan = (await insert("Tolu Bankole")).rows[0];
+    expect(loan.member_id).toBeNull();
+    expect(loan.loan_no).toMatch(/^LN-LAG-/);
+    const row = await q<{ member_name: string }>(HEAD_OF_CREDIT, "select member_name from loan_book where id = $1", [loan.id]);
+    expect(row.rows[0].member_name).toBe("Tolu Bankole");
+    // It goes through the same approvals and is paid out without a member on the money.
+    await completeApplication(loan);
+    await q(CREDIT_OFFICER, "select submit_loan($1)", [loan.id]);
+    await confirmGuarantors(loan);
+    await q(ANALYST, "select appraise_loan($1, 'clear', null, null, 'low', 'approve', 120000, 'Steady trade income, good references')", [loan.id]);
+    await q(HEAD_OF_CREDIT, "select decide_loan($1, true, 120000, null)", [loan.id]);
+    await q(HEAD_OF_BUSINESS, "select business_decide_loan($1, true, null)", [loan.id]);
+    const queued = await q(ACCOUNTANT, "select member_name from loans_awaiting_disbursement where id = $1", [loan.id]);
+    expect(queued.rows[0]).toMatchObject({ member_name: "Tolu Bankole" });
+    const txn = (
+      await q<Txn>(
+        ACCOUNTANT,
+        `insert into finance_transactions (direction, transaction_type, txn_date, amount, bank_account_id, loan_id, description, branch_id)
+         values ('payment', 'loan_disbursement', current_date, 120000, $1, $2, 'Disbursement', $3)
+         returning id, status, branch_id, interest_amount, journal_entry_id`,
+        [lagosBank, loan.id, lagos],
+      )
+    ).rows[0];
+    await q(ACCOUNTANT, "select submit_finance_transaction($1)", [txn.id]);
+    await q(CONTROLLER, "select approve_finance_transaction($1)", [txn.id]);
+    await q(AUDITOR, "select audit_approve_payment($1)", [txn.id]);
+    await attach(ACCOUNTANT_2, txn, "payment_proof");
+    await q(ACCOUNTANT_2, "select pay_finance_transaction($1)", [txn.id]);
+    const after = await q<{ status: string }>(HEAD_OF_CREDIT, "select status from loans where id = $1", [loan.id]);
+    expect(after.rows[0].status).toBe("active");
   });
 
   it("need documents and a guarantor before they go for appraisal", async () => {

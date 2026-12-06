@@ -112,11 +112,12 @@ beforeAll(async () => {
 
   loanId = (
     await q<{ id: string }>(
-      CREDIT_OFFICER,
+      BRANCH_MANAGER,
       `insert into loans (branch_id, member_id, product_code, phone, address, customer_category, employer_name, monthly_income,
-         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode)
+         amount_requested, purpose, tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode,
+         account_officer_id, first_repayment_date)
        values ($1, $2, 'personal', '08030000000', '1 Marina, Lagos', 'salary_earner', 'Lagos State Govt', 350000, 120000, 'School fees', 4,
-         'monthly', 2.5, 'per_month', 'flat', 'salary_deduction') returning id`,
+         'monthly', 2.5, 'per_month', 'flat', 'salary_deduction', '00000000-0000-0000-0000-0000000000c1', current_date + 30) returning id`,
       [lagos, memberId],
     )
   ).rows[0].id;

@@ -12,7 +12,7 @@ import { REPAYMENT_FREQUENCIES } from "@/modules/credit/constants";
 import { creditModule } from "@/modules/credit/module";
 import type { Installment, Loan } from "@/modules/credit/queries";
 import { loanSchedule } from "@/modules/credit/schedule";
-import { branchManagerName, getLetterMember, letterName } from "@/modules/administration/letters";
+import { branchManagerName, getLetterMember, letterName, type LetterMember } from "@/modules/administration/letters";
 
 export const metadata: Metadata = { title: "Loan offer letter · Silverkuun ERP" };
 
@@ -23,6 +23,23 @@ function tenorWords(months: number) {
   return months % 12 === 0 && months >= 12
     ? `${months / 12} ${months === 12 ? "YEAR" : "YEARS"}`
     : `${months} ${months === 1 ? "MONTH" : "MONTHS"}`;
+}
+
+/** Someone who is not a member, in the shape the letter reads a member in. */
+function applicantAsMember(loan: Loan): LetterMember {
+  return {
+    id: "",
+    branch_id: loan.branch_id,
+    membership_no: null,
+    status: "approved",
+    title: null,
+    first_name: loan.applicant_name ?? "",
+    middle_name: null,
+    last_name: "",
+    address: loan.address,
+    bank_name: loan.applicant_bank_name,
+    bank_account_no: loan.applicant_bank_account_no,
+  } as LetterMember;
 }
 
 /** The loan offer letter, from the two-page "Membership loan application" sample in the library. */
@@ -36,7 +53,7 @@ export default async function LoanOfferLetter({ params }: { params: Promise<{ id
   if (!loan || !OFFERED.includes(loan.status)) notFound();
 
   const [member, manager, installments] = await Promise.all([
-    getLetterMember(loan.member_id),
+    loan.member_id ? getLetterMember(loan.member_id) : Promise.resolve(applicantAsMember(loan)),
     branchManagerName(loan.branch_id),
     supabase.from("loan_schedule_status").select("*").eq("loan_id", id).order("installment_no"),
   ]);
@@ -69,8 +86,8 @@ export default async function LoanOfferLetter({ params }: { params: Promise<{ id
   const oneRepayment = schedule.length <= 1;
 
   const gaps = [
-    !member.membership_no && "The member's membership number",
-    !member.bank_account_no && "The member's bank account (on the member's details)",
+    loan.member_id && !member.membership_no && "The member's membership number",
+    !member.bank_account_no && (loan.member_id ? "The member's bank account (on the member's details)" : "The applicant's bank account (edit the application)"),
     !manager && "A Branch Manager for this branch, to sign the letter",
   ].filter(Boolean) as string[];
 

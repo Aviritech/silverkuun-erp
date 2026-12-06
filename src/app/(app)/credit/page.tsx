@@ -178,12 +178,12 @@ export default async function CreditDashboard({ searchParams }: { searchParams: 
             <ButtonLink href="/credit/reminders" variant="secondary">
               Repayments due
             </ButtonLink>
-            {staff.permissions.has("credit.manage") && <ButtonLink href="/credit/loans/new">New application</ButtonLink>}
+            {staff.permissions.has("credit.initiate") && <ButtonLink href="/credit/loans/new">New application</ButtonLink>}
           </>
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard label="Loan book" icon="loan" value={formatMoneyShort(book.principal)} hint={`${book.loans} active loans · ${book.customers} customers`} href={`/credit/reports/loan-portfolio?${query}`} />
         <StatCard
           label="Overdue"
@@ -200,6 +200,14 @@ export default async function CreditDashboard({ searchParams }: { searchParams: 
           value={pct(book.par30, book.principal)}
           hint={`${formatMoneyShort(book.par30)} at risk · PAR 1 ${pct(book.par1, book.principal)} · PAR 90 ${pct(book.par90, book.principal)}`}
           href={`/credit/reports/portfolio-at-risk?${query}`}
+        />
+        <StatCard
+          label="Balance of defaulters (BOD)"
+          icon="alert"
+          tone={book.bod > 0 ? "bad" : "neutral"}
+          value={formatMoneyShort(book.bod)}
+          hint={`Owed by ${book.defaulters} ${book.defaulters === 1 ? "borrower" : "borrowers"} behind on repayments`}
+          href={`/credit/reports/overdue-loans?${query}`}
         />
         <StatCard label="Disbursed in the period" icon="bank" value={formatMoneyShort(disbursedInPeriod.reduce((s, l) => s + n(l.approved_amount), 0))} hint={`${disbursedInPeriod.length} loans since ${formatDate(from)}`} href={`/credit/reports/loan-disbursements?${query}`} />
         <StatCard label="In the pipeline" icon="clock" value={String(loans.filter(isPending).length)} hint={`${awaiting.length} approved, waiting for Accounts to pay out`} href="/credit/approvals" />

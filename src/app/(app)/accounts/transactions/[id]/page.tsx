@@ -313,7 +313,7 @@ export default async function TransactionPage({
           )}
           {txn.approved_at && (
             <li>
-              {txn.direction === "receipt" ? "Confirmed" : "Approved"} by{" "}
+              {txn.direction === "receipt" ? "Confirmed" : "Reviewed"} by{" "}
               {staffName(txn.approved_by)} on {formatDateTime(txn.approved_at)}
             </li>
           )}
@@ -360,13 +360,13 @@ export default async function TransactionPage({
                   label={
                     txn.direction === "receipt"
                       ? "Confirm and post"
-                      : "Approve payment"
+                      : "Review and upload"
                   }
-                  pendingLabel="Approving…"
+                  pendingLabel="Saving…"
                   confirm={
                     txn.direction === "receipt"
                       ? "Post this receipt to the ledger?"
-                      : "Approve this payment?"
+                      : "Mark this payment request as reviewed and send it to Internal Audit?"
                   }
                 />
               )}
