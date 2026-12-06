@@ -47,7 +47,7 @@ export default async function NewLoanPage({ searchParams }: { searchParams: Prom
     <div className="max-w-4xl">
       <PageHeader
         title="New loan application"
-        description="Choose the loan type and say whether the applicant is a member. A member's details come from their file; for anyone else, type them in. The account officer then adds guarantors, collateral and documents and sends it to a credit analyst."
+        description="Choose the loan type and say whether the applicant is a member. A member's details come from their file; for a walk-in customer, type them in. You are the loan officer: after saving, add the guarantors, collateral and documents, then send it to a credit analyst."
       />
       <Card>
         <LoanForm
@@ -57,6 +57,7 @@ export default async function NewLoanPage({ searchParams }: { searchParams: Prom
           branches={preselected ? undefined : branches.map((b) => ({ id: b.id, name: b.name }))}
           officersByBranch={Object.fromEntries(branches.map((b) => [b.id, officersFor(officers, b)]))}
           branchName={Object.fromEntries(org.branches.map((b) => [b.id, b.name]))}
+          defaultOfficerId={staff.id}
           submitLabel="Save draft"
         />
       </Card>

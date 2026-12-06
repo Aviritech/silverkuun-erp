@@ -107,15 +107,15 @@ async function draftLoan(
   ).rows[0];
 }
 
-async function completeApplication(loan: Loan) {
+async function completeApplication(loan: Loan, by = CREDIT_OFFICER) {
   await q(
-    CREDIT_OFFICER,
+    by,
     `insert into loan_documents (loan_id, branch_id, document_type, file_name, storage_path, mime_type, size_bytes)
      values ($1, $2, 'application_form', 'form.pdf', $3, 'application/pdf', 1000)`,
     [loan.id, loan.branch_id, `${loan.branch_id}/${loan.id}/${Math.random()}.pdf`],
   );
   await q(
-    CREDIT_OFFICER,
+    by,
     `insert into loan_guarantors (loan_id, branch_id, full_name, phone, address, relationship)
      values ($1, $2, 'Bayo Obi', '08031110000', '2 Marina, Lagos', 'Brother')`,
     [loan.id, loan.branch_id],
@@ -330,7 +330,7 @@ describe("loan applications", () => {
     const loan = await draftLoan();
     // The account officer completes and submits what the Branch Manager started.
     await q(CREDIT_OFFICER, "update loans set purpose = 'School fees and books' where id = $1", [loan.id]);
-    // The Branch Manager can upload the applicant's passport photograph, but not other documents.
+    // The Branch Manager can upload the applicant's passport photograph and the other documents.
     const doc = (kind: string) =>
       q(
         BRANCH_MANAGER,
@@ -339,9 +339,31 @@ describe("loan applications", () => {
         [loan.id, loan.branch_id, kind, `${loan.branch_id}/${loan.id}/${Math.random()}.jpg`],
       );
     await doc("passport_photo");
-    await expect(doc("bank_statement")).rejects.toThrow(/row-level security|only the account officer/);
+    await doc("bank_statement");
     await completeApplication(loan);
     await q(CREDIT_OFFICER, "select submit_loan($1)", [loan.id]);
+  });
+
+  it("can have the Branch Manager as the loan officer, from start to submission", async () => {
+    const loan = (
+      await q<Loan>(
+        BRANCH_MANAGER,
+        `insert into loans (branch_id, member_id, product_code, phone, address, customer_category, amount_requested, purpose,
+           tenor_months, repayment_frequency, interest_rate, rate_basis, interest_method, repayment_mode, first_repayment_date)
+         values ($1, $2, 'personal', '08030000002', 'Lagos', 'salary_earner', 120000, 'Fees', 4, 'monthly', 2.5, 'per_month', 'flat',
+           'salary_deduction', current_date + 30)
+         returning id, status, loan_no, branch_id, account_officer_id`,
+        [lagos, memberId],
+      )
+    ).rows[0] as Loan & { account_officer_id: string };
+    expect(loan.account_officer_id).toBe(BRANCH_MANAGER);
+    await completeApplication(loan, BRANCH_MANAGER);
+    await q(BRANCH_MANAGER, "select submit_loan($1)", [loan.id]);
+    const after = await q<{ status: string }>(HEAD_OF_CREDIT, "select status from loans where id = $1", [loan.id]);
+    expect(after.rows[0].status).toBe("submitted");
+    // They are one of the account officers the Head of Credit can reassign loans to.
+    const officers = await q<{ id: string }>(BRANCH_MANAGER, "select id from credit_officers() where id = $1", [BRANCH_MANAGER]);
+    expect(officers.rows).toHaveLength(1);
   });
 
   it("can be for someone who is not a member, named on the application", async () => {
