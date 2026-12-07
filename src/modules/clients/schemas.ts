@@ -36,3 +36,14 @@ export const uploadedSchema = z.object({
   name: z.string().min(1).max(200),
   type: z.enum(SIGNUP_TYPES),
 });
+
+/** Proof of a payment a client made, sent to Accounts by the staff member who brought them in. */
+export const paymentProofSchema = z.object({
+  member_id: z.guid("Choose the client"),
+  amount: z.coerce.number("Enter the amount").positive("Enter the amount the client paid").max(1_000_000_000_000),
+  paid_on: z.iso.date("Enter the date paid").refine((d) => d <= new Date().toISOString().slice(0, 10), "The date paid can't be in the future"),
+  payment_method: z.enum(["bank_transfer", "cash", "pos", "cheque"], "Choose how it was paid"),
+  reference: z.string().trim().max(120),
+  inflow_type: z.enum(["contribution", "top_up"], "Say what the money is for"),
+  note: z.string().trim().max(500),
+});

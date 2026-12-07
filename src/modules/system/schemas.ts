@@ -48,3 +48,19 @@ export const departmentSchema = z.object({
     .regex(/^[a-z][a-z0-9_]{1,30}$/, "Use lowercase letters, digits and underscores, starting with a letter"),
   name: z.string().trim().min(2, "Enter the department's name"),
 });
+
+/** The System Administrator correcting someone's profile. */
+export const staffProfileSchema = z.object({
+  full_name: z
+    .string()
+    .trim()
+    .refine((v) => v.split(/\s+/).filter(Boolean).length >= 2, "Enter their first and last name"),
+  email: z.email("Enter a valid email").transform((v) => v.trim().toLowerCase()),
+  department_code: z.string().min(1, "Choose a department"),
+  home_branch_id: z.guid("Choose a branch").nullable().or(z.literal("").transform(() => null)),
+  job_title_id: z.guid("Choose a job title").nullable().or(z.literal("").transform(() => null)),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || v.replace(/\D/g, "").length >= 7, "Enter a phone number of at least 7 digits"),
+});

@@ -5,8 +5,10 @@ import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requireModule, requirePermission } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
 import { listOrg } from "@/lib/org";
-import { grantRole, resetPassword, revokeRole, setStaffActive } from "@/modules/system/actions";
-import { GrantRoleForm } from "@/modules/system/components/forms";
+import { grantRole, resetPassword, revokeRole, setStaffActive, updateStaffProfile } from "@/modules/system/actions";
+import { GrantRoleForm, StaffProfileForm } from "@/modules/system/components/forms";
+import { createClient } from "@/lib/supabase/server";
+import { dbFailure } from "@/lib/db-errors";
 import { systemModule } from "@/modules/system/module";
 import { getStaff, listAllDepartments, listRoles, scopeLabel } from "@/modules/system/queries";
 
@@ -16,6 +18,15 @@ export default async function StaffAccountPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const [account, roles, departments, { branches, regions }] = await Promise.all([getStaff(id), listRoles(), listAllDepartments(), listOrg()]);
   if (!account) notFound();
+  const supabase = await createClient();
+  const [profileResult, titlesResult] = await Promise.all([
+    supabase.rpc("staff_profile", { p_staff_id: id }),
+    supabase.from("job_titles").select("id, name, is_active").order("name"),
+  ]);
+  if (profileResult.error) throw dbFailure(profileResult.error);
+  if (titlesResult.error) throw dbFailure(titlesResult.error);
+  const profile = ((profileResult.data ?? []) as { employee_no: string; job_title_id: string; job_title: string; phone: string | null }[])[0];
+  const jobTitles = (titlesResult.data as { id: string; name: string; is_active: boolean }[]).filter((t) => t.is_active || t.id === profile?.job_title_id);
 
   const canManage = me.permissions.has("staff.manage");
   const isSelf = account.id === me.id;
@@ -40,6 +51,56 @@ export default async function StaffAccountPage({ params }: { params: Promise<{ i
           </span>
         }
       />
+
+      <Card
+        title="Profile"
+        actions={
+          canManage && (
+            <StaffProfileForm
+              action={updateStaffProfile.bind(null, account.id)}
+              defaults={{
+                full_name: account.full_name,
+                email: account.email,
+                department_code: account.department_code,
+                home_branch_id: account.home_branch_id,
+                job_title_id: profile?.job_title_id ?? null,
+                phone: profile?.phone ?? null,
+              }}
+              departments={departments.filter((d) => d.is_active || d.code === account.department_code)}
+              branches={branches}
+              jobTitles={jobTitles}
+              hasHrRecord={Boolean(profile)}
+            />
+          )
+        }
+      >
+        <dl className="grid gap-4 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-xs text-zinc-500">Department</dt>
+            <dd>{departmentName.get(account.department_code) ?? account.department_code}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-zinc-500">Branch</dt>
+            <dd>{account.home_branch_id ? branchName.get(account.home_branch_id) : "Whole organisation"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-zinc-500">Job title</dt>
+            <dd>{profile?.job_title ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-zinc-500">Phone</dt>
+            <dd>{profile?.phone || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-zinc-500">Employee number</dt>
+            <dd>{profile?.employee_no ?? "No HR record yet"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-zinc-500">Login created</dt>
+            <dd>{formatDate(account.created_at)}</dd>
+          </div>
+        </dl>
+      </Card>
 
       <Card
         title="Roles"

@@ -18,6 +18,7 @@ import {
   ledgerAccountSchema,
   mappingSchema,
   postingRuleSchema,
+  proofAcceptSchema,
   reasonSchema,
   topUpSchema,
   reconciliationSchema,
@@ -712,4 +713,34 @@ export async function returnPaymentBeforePaying(id: string, _prev: ActionState, 
   const parsed = reasonSchema.safeParse({ reason: formData.get("reason") ?? "" });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   return runWorkflow("return_payment_before_paying", { p_id: id, p_reason: parsed.data.reason }, txnPath(id));
+}
+
+// ---------------------------------------------------------------------------
+// Payment proofs staff send for their clients
+// ---------------------------------------------------------------------------
+
+export async function acceptClientProof(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = proofAcceptSchema.safeParse({
+    bank_account_id: formData.get("bank_account_id") ?? "",
+    inflow_type: formData.get("inflow_type") ?? "",
+    member_plan_id: formData.get("member_plan_id") ?? "",
+    note: formData.get("note") ?? "",
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const v = parsed.data;
+  const result = await runWorkflow(
+    "accept_client_payment_proof",
+    { p_id: id, p_bank_account_id: v.bank_account_id, p_inflow_type: v.inflow_type, p_member_plan_id: v.member_plan_id, p_note: v.note },
+    "/accounts/client-proofs",
+  );
+  revalidatePath("/clients", "layout");
+  return result;
+}
+
+export async function rejectClientProof(id: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const parsed = reasonSchema.safeParse({ reason: formData.get("reason") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const result = await runWorkflow("reject_client_payment_proof", { p_id: id, p_reason: parsed.data.reason }, "/accounts/client-proofs");
+  revalidatePath("/clients", "layout");
+  return result;
 }

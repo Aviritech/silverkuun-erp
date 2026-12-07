@@ -8,7 +8,10 @@ import { ReturnForm, StaffConfirmForm } from "@/modules/administration/component
 import { MEMBER_STATUSES } from "@/modules/administration/constants";
 import { MemberKyc } from "@/modules/administration/components/member-kyc";
 import { fullName, listBranches, type Member } from "@/modules/administration/queries";
-import { confirmClient, returnClient } from "@/modules/clients/actions";
+import { confirmClient, returnClient, sendPaymentProof } from "@/modules/clients/actions";
+import { PaymentProofForm } from "@/modules/clients/components/payment-proof-form";
+import { PaymentProofList } from "@/modules/clients/components/payment-proof-list";
+import { listPaymentProofs } from "@/modules/clients/proofs";
 import { ReturnedSignupCard } from "@/modules/clients/components/returned-signup-card";
 import { listMyClients, openFixLinkFor } from "@/modules/clients/queries";
 
@@ -36,13 +39,14 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
 
   const returnedSignup = member.status === "returned" && member.source === "self_signup";
   const nameIds = [member.sent_to_marketer_by, member.returned_by].filter((x): x is string => Boolean(x));
-  const [branches, clients, names, fixLink] = await Promise.all([
+  const [branches, clients, names, fixLink, proofs] = await Promise.all([
     listBranches(),
     listMyClients(),
     nameIds.length
       ? supabase.rpc("staff_display_names", { p_ids: nameIds })
       : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
     returnedSignup ? openFixLinkFor(member.id) : Promise.resolve(null),
+    listPaymentProofs(),
   ]);
   const nameOf = (id: string | null) => ((names.data ?? []) as { id: string; full_name: string }[]).find((n) => n.id === id)?.full_name;
   const branch = branches.find((b) => b.id === member.branch_id);
@@ -115,6 +119,13 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
           </dl>
         </Card>
       )}
+
+      <Card
+        title="Payment proofs sent to Accounts"
+        actions={<PaymentProofForm action={sendPaymentProof} memberId={member.id} variant="secondary" />}
+      >
+        <PaymentProofList proofs={proofs.filter((p) => p.member_id === member.id && p.submitted_by === staff.id)} showClient={false} />
+      </Card>
 
       <Card title="KYC form · Customer profile">
         <MemberKyc member={member} />

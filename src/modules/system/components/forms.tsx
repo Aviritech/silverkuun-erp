@@ -217,3 +217,84 @@ export function DepartmentForm({ action }: { action: Action }) {
     </InlineForm>
   );
 }
+
+export type StaffProfileDefaults = {
+  full_name: string;
+  email: string;
+  department_code: string;
+  home_branch_id: string | null;
+  job_title_id: string | null;
+  phone: string | null;
+};
+
+/** The System Administrator corrects a person's profile. Job title and phone live on their HR record. */
+export function StaffProfileForm({
+  action,
+  defaults,
+  departments,
+  branches,
+  jobTitles,
+  hasHrRecord,
+}: {
+  action: Action;
+  defaults: StaffProfileDefaults;
+  departments: { code: string; name: string }[];
+  branches: Ref[];
+  jobTitles: Ref[];
+  hasHrRecord: boolean;
+}) {
+  return (
+    <InlineForm action={action} openLabel="Edit profile" submitLabel="Save profile">
+      {(e) => (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Full name" error={e.full_name}>
+            <Input name="full_name" defaultValue={defaults.full_name} required />
+          </Field>
+          <Field label="Sign-in email" error={e.email}>
+            <Input name="email" type="email" defaultValue={defaults.email} required />
+          </Field>
+          <Field label="Department" error={e.department_code}>
+            <Select name="department_code" defaultValue={defaults.department_code} required>
+              {departments.map((d) => (
+                <option key={d.code} value={d.code}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Branch" error={e.home_branch_id}>
+            <Select name="home_branch_id" defaultValue={defaults.home_branch_id ?? ""} required={hasHrRecord}>
+              {!hasHrRecord && <option value="">No branch (whole organisation)</option>}
+              {hasHrRecord && !defaults.home_branch_id && <option value="">Choose a branch</option>}
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {hasHrRecord && (
+            <>
+              <Field label="Job title" error={e.job_title_id}>
+                <Select name="job_title_id" defaultValue={defaults.job_title_id ?? ""}>
+                  {jobTitles.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Phone" error={e.phone}>
+                <Input name="phone" type="tel" defaultValue={defaults.phone ?? ""} />
+              </Field>
+            </>
+          )}
+          <p className="text-xs text-zinc-500 sm:col-span-2">
+            Changing the email changes what they sign in with; their password stays the same. Department, branch and job title changes are
+            noted in their HR job history.
+          </p>
+        </div>
+      )}
+    </InlineForm>
+  );
+}

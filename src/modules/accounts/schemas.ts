@@ -188,3 +188,11 @@ export const topUpSchema = z.object({
   member_plan_id: optionalId,
   inflow_type: z.enum(["contribution", "top_up"], "Say what the money is for"),
 });
+
+/** Accepting a payment proof a staff member sent for their client. */
+export const proofAcceptSchema = z.object({
+  bank_account_id: z.guid("Choose the account the money reached"),
+  inflow_type: z.enum(["contribution", "top_up"], "Say what the money is for"),
+  member_plan_id: optionalId,
+  note: z.string().trim().max(500),
+});
