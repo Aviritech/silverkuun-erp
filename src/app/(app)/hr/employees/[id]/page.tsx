@@ -296,6 +296,14 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           <Detail label="Emergency contact">
             {[e.emergency_contact_name, e.emergency_contact_relationship, e.emergency_contact_phone].filter(Boolean).join(" · ")}
           </Detail>
+          <Detail label="Signature">
+            {e.signature_image ? (
+              // eslint-disable-next-line @next/next/no-img-element -- data URL kept on the record
+              <img src={e.signature_image} alt="Signature" className="h-12 max-w-full rounded border border-zinc-200 bg-white object-contain" />
+            ) : (
+              <span className="text-zinc-500">Not added yet (staff add it in My HR)</span>
+            )}
+          </Detail>
         </dl>
       </Card>
 

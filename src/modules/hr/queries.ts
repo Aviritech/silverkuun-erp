@@ -31,6 +31,9 @@ export type Employee = {
   personal_email: string | null;
   work_email: string | null;
   address: string | null;
+  signature_image: string | null;
+  signature_method: "drawn" | "typed" | null;
+  signature_updated_at: string | null;
   state_of_origin: string | null;
   nationality: string | null;
   nin: string | null;
