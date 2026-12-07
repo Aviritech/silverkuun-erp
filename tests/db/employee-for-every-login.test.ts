@@ -52,7 +52,7 @@ beforeAll(async () => {
   await login(BRANCH_MANAGER, "Ngozi Ada Eze", "branch_operations");
   await db.query("insert into staff_roles (staff_id, role_code, branch_id) values ($1, 'marketer', $2)", [BRANCH_MANAGER, abuja]);
   await db.query("insert into staff_roles (staff_id, role_code, branch_id) values ($1, 'branch_manager', $2)", [BRANCH_MANAGER, abuja]);
-  await login(HEAD_OF_HR, "Adawiya Yahaya", "hr");
+  await login(HEAD_OF_HR, "Amina Musa", "hr");
   await db.query("insert into staff_roles (staff_id, role_code) values ($1, 'head_of_hr')", [HEAD_OF_HR]);
   await login(REGIONAL, "Tunde Bello", "branch_operations");
   await db.query("insert into staff_roles (staff_id, role_code, region_id) values ($1, 'internal_auditor', $2)", [REGIONAL, abujaRegion]);
@@ -75,20 +75,20 @@ describe("an employee record for every login", () => {
     });
 
     const head = await recordOf(HEAD_OF_HR);
-    expect(head).toMatchObject({ first_name: "Adawiya", middle_name: null, last_name: "Yahaya", title: "Head of HR" });
+    expect(head).toMatchObject({ first_name: "Amina", middle_name: null, last_name: "Musa", title: "Head of HR" });
     expect([lagos, abuja]).toContain(head!.branch_id); // no branch: falls back to the first branch
 
     expect((await recordOf(REGIONAL))!.branch_id).toBe(abuja); // a branch in their role's region
   });
 
   it("makes a newer login's record the first time they open the ERP", async () => {
-    await login(NEWCOMER, "Chinaza Duru", "administration");
+    await login(NEWCOMER, "Kemi Obi", "administration");
     await db.query("update staff set home_branch_id = $2 where id = $1", [NEWCOMER, lagos]);
     expect(await recordOf(NEWCOMER)).toBeUndefined();
 
     const id = await h.commitAs(NEWCOMER, async () => (await db.query<{ id: string }>("select ensure_my_employee_record() as id")).rows[0].id);
     expect(id).toBeTruthy();
-    expect(await recordOf(NEWCOMER)).toMatchObject({ first_name: "Chinaza", last_name: "Duru", branch_id: lagos, title: "Staff" });
+    expect(await recordOf(NEWCOMER)).toMatchObject({ first_name: "Kemi", last_name: "Obi", branch_id: lagos, title: "Staff" });
 
     // A second call returns the same record.
     const again = await h.commitAs(NEWCOMER, async () => (await db.query<{ id: string }>("select ensure_my_employee_record() as id")).rows[0].id);
