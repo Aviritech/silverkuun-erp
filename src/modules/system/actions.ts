@@ -9,7 +9,7 @@ import { friendlyDbError } from "@/lib/db-errors";
 import { authAdmin, setLoginBlocked } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { fieldErrors } from "@/modules/administration/schemas";
-import { branchSchema, departmentSchema, grantRoleSchema, newStaffSchema, regionSchema } from "./schemas";
+import { branchSchema, departmentSchema, grantRoleSchema, newStaffSchema, regionSchema, staffProfileSchema } from "./schemas";
 
 function formObject(formData: FormData, keys: readonly string[]) {
   return Object.fromEntries(keys.map((k) => [k, (formData.get(k) as string | null) ?? ""]));
@@ -171,5 +171,51 @@ export async function addDepartment(_prev: ActionState, formData: FormData): Pro
   const { error } = await supabase.from("departments").insert(parsed.data);
   if (error) return { error: error.code === "23505" ? "That department code is already used." : friendlyDbError(error) };
   revalidatePath("/system/organisation");
+  return { ok: true };
+}
+
+/**
+ * The System Administrator corrects someone's name, sign-in email, department, branch, job title and phone. A new
+ * email is set on the login in Supabase Auth first (already confirmed), then on the staff and HR records; if the
+ * records can't be saved, the login's email is put back.
+ */
+export async function updateStaffProfile(staffId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requirePermission("staff.manage");
+  const parsed = staffProfileSchema.safeParse(
+    formObject(formData, ["full_name", "email", "department_code", "home_branch_id", "job_title_id", "phone"]),
+  );
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const v = parsed.data;
+
+  const supabase = await createClient();
+  const { data: current, error: readError } = await supabase.from("staff").select("email").eq("id", staffId).maybeSingle();
+  if (readError) return { error: friendlyDbError(readError) };
+  if (!current) return { error: "Staff member not found." };
+  const oldEmail = current.email.toLowerCase();
+  const emailChanged = v.email !== oldEmail;
+
+  if (emailChanged) {
+    const { error } = await authAdmin().updateUserById(staffId, { email: v.email, email_confirm: true });
+    if (error) {
+      const taken = error.code === "email_exists" || /already been registered/i.test(error.message);
+      return taken ? { fieldErrors: { email: "Another login already uses that email" } } : { error: error.message };
+    }
+  }
+
+  const { error } = await supabase.rpc("update_staff_profile", {
+    p_staff_id: staffId,
+    p_full_name: v.full_name,
+    p_email: v.email,
+    p_department_code: v.department_code,
+    p_home_branch_id: v.home_branch_id,
+    p_job_title_id: v.job_title_id,
+    p_phone: v.phone,
+  });
+  if (error) {
+    if (emailChanged) await authAdmin().updateUserById(staffId, { email: oldEmail, email_confirm: true });
+    return { error: friendlyDbError(error) };
+  }
+  console.info("Staff profile updated", { staffId, emailChanged });
+  revalidatePath("/system", "layout");
   return { ok: true };
 }

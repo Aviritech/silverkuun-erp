@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { siteOrigin } from "@/lib/site";
 import type { ActionState } from "@/lib/action-state";
@@ -7,7 +8,9 @@ import { getCurrentStaff } from "@/lib/auth/session";
 import { friendlyDbError } from "@/lib/db-errors";
 import { createClient } from "@/lib/supabase/server";
 import { fieldErrors, marketerReviewSchema, returnSchema } from "@/modules/administration/schemas";
-import { fixLinkSchema, linkSchema } from "./schemas";
+import { formFile } from "@/lib/uploads/server";
+import { PROOF_FILE_TYPES, PROOF_MAX_BYTES } from "./proof-constants";
+import { fixLinkSchema, linkSchema, paymentProofSchema } from "./schemas";
 import { hashSignupToken, newSignupToken } from "./tokens";
 
 /** Where the app is served: the configured site address, or the address this request came in on. */
@@ -100,5 +103,67 @@ export async function returnClient(memberId: string, _prev: ActionState, formDat
   const { error } = await supabase.rpc("return_member", { p_member_id: memberId, p_reason: parsed.data.reason });
   if (error) return { error: friendlyDbError(error) };
   revalidatePath("/clients", "layout");
+  return { ok: true };
+}
+
+/**
+ * A staff member sends Accounts proof of a payment one of their clients made. The file goes to
+ * <client's branch>/<sender>/..., then the database checks the client is theirs and records the proof.
+ */
+export async function sendPaymentProof(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const staff = await getCurrentStaff();
+  const parsed = paymentProofSchema.safeParse({
+    member_id: formData.get("member_id") ?? "",
+    amount: formData.get("amount") ?? "",
+    paid_on: formData.get("paid_on") ?? "",
+    payment_method: formData.get("payment_method") ?? "",
+    reference: formData.get("reference") ?? "",
+    inflow_type: formData.get("inflow_type") ?? "",
+    note: formData.get("note") ?? "",
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const file = await formFile(formData);
+  if (!file) return { fieldErrors: { file: "Attach the proof of payment" } };
+  if (!(PROOF_FILE_TYPES as readonly string[]).includes(file.type)) return { fieldErrors: { file: "Upload a PDF, JPEG or PNG" } };
+  if (file.size > PROOF_MAX_BYTES) return { fieldErrors: { file: "Files can be at most 10 MB" } };
+
+  const supabase = await createClient();
+  // Members the person brought in are readable to them, so this also stops anyone else's client early.
+  const { data: member } = await supabase.from("members").select("id, branch_id, introduced_by").eq("id", parsed.data.member_id).maybeSingle();
+  if (!member || member.introduced_by !== staff.id) return { fieldErrors: { member_id: "Choose one of your clients" } };
+
+  const safeName = file.name.replace(/[^\w.-]+/g, "_").slice(-100);
+  const storagePath = `${member.branch_id}/${staff.id}/${randomUUID()}-${safeName}`;
+  const upload = await supabase.storage.from("client-payment-proofs").upload(storagePath, file, { contentType: file.type, upsert: false });
+  if (upload.error) return { error: friendlyDbError({ message: upload.error.message }) };
+
+  const v = parsed.data;
+  const { error } = await supabase.rpc("submit_client_payment_proof", {
+    p_member_id: v.member_id,
+    p_amount: v.amount,
+    p_paid_on: v.paid_on,
+    p_payment_method: v.payment_method,
+    p_reference: v.reference,
+    p_inflow_type: v.inflow_type,
+    p_member_plan_id: null,
+    p_note: v.note,
+    p_file_name: file.name.slice(0, 200),
+    p_storage_path: storagePath,
+    p_mime_type: file.type,
+    p_size_bytes: file.size,
+  });
+  if (error) return { error: friendlyDbError(error) };
+  revalidatePath("/clients", "layout");
+  revalidatePath("/accounts/client-proofs");
+  return { ok: true, message: "Sent to Accounts. You'll see here when they accept it." };
+}
+
+export async function withdrawPaymentProof(id: string): Promise<ActionState> {
+  await getCurrentStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("withdraw_client_payment_proof", { p_id: id });
+  if (error) return { error: friendlyDbError(error) };
+  revalidatePath("/clients", "layout");
+  revalidatePath("/accounts/client-proofs");
   return { ok: true };
 }
