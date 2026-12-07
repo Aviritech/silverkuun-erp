@@ -7,6 +7,8 @@ const USER_FACING_CODES = new Set(["23514", "42501", "P0002"]);
 export function friendlyDbError(error: DbError): string {
   if (error.code === "23505" && /nin/i.test(error.message)) return "A member with this NIN already exists.";
   if (error.code === "23505" && /reference/i.test(error.message)) return "That reference has already been used on this bank account.";
+  if (error.code === "23505" && /work_email/i.test(error.message))
+    return "Another employee record already has that work email. Every login has a record now, so look for them on the employee list and update that one.";
   if (error.code === "23505") return "That record already exists.";
   if (/row-level security/i.test(error.message)) return "You don't have permission to do that.";
   if (error.code && USER_FACING_CODES.has(error.code)) return capitalise(error.message);

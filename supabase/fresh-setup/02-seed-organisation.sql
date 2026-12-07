@@ -170,6 +170,9 @@ select s.id, s.role,
 from seed_staff s;
 drop table seed_staff;
 
+-- An HR employee record for every test login, so each one has the full "My HR" menu.
+select app.create_missing_employee_records();
+
 -- What was created.
 select r.name as region, b.code, b.name as branch,
        (select string_agg(st.email, ', ' order by st.email) from public.staff_roles sr join public.staff st on st.id = sr.staff_id

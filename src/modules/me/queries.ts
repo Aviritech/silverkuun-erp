@@ -6,13 +6,21 @@ import { dbFailure } from "@/lib/db-errors";
 import { createClient } from "@/lib/supabase/server";
 import type { Employee } from "@/modules/hr/queries";
 
-/** The signed-in staff member's own employee record, or null when their login isn't linked to one. */
+/** The signed-in staff member's own employee record, made from their login the first time if HR hasn't entered them. */
 export const getMyEmployee = cache(async (): Promise<Employee | null> => {
   const staff = await getCurrentStaff();
   const supabase = await createClient();
   const { data, error } = await supabase.from("employees").select("*").eq("staff_id", staff.id).maybeSingle();
   if (error) throw dbFailure(error);
-  return data as Employee | null;
+  if (data) return data as Employee;
+
+  // Logins made outside HR get a record from their login the first time, so everyone has the full "My HR" menu.
+  const made = await supabase.rpc("ensure_my_employee_record");
+  if (made.error) throw dbFailure(made.error);
+  if (!made.data) return null;
+  const again = await supabase.from("employees").select("*").eq("staff_id", staff.id).maybeSingle();
+  if (again.error) throw dbFailure(again.error);
+  return again.data as Employee | null;
 });
 
 /** For "My HR" pages that need an employee record. Returns 404 for logins that aren't linked to one. */

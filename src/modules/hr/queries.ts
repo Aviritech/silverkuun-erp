@@ -27,10 +27,10 @@ export type Employee = {
   date_of_birth: string | null;
   gender: "female" | "male" | null;
   marital_status: string | null;
-  phone: string;
+  phone: string | null;
   personal_email: string | null;
   work_email: string | null;
-  address: string;
+  address: string | null;
   state_of_origin: string | null;
   nationality: string | null;
   nin: string | null;
