@@ -64,13 +64,17 @@ export const deductionSchema = z
     message: "The last month can't be before the first",
   });
 
-export const adjustmentSchema = z.object({
-  employee_id: z.guid("Choose an employee"),
-  kind: choice(ADJUSTMENT_KINDS, "Choose the kind"),
-  description: z.string().trim().min(2, "Describe it"),
-  amount: positive("Enter an amount above zero"),
-  taxable: z.boolean(),
-});
+export const adjustmentSchema = z
+  .object({
+    employee_id: z.guid("Choose an employee"),
+    kind: choice(ADJUSTMENT_KINDS, "Choose the kind"),
+    description: z.string().trim().min(2, "Describe it"),
+    amount: z.coerce.number("Enter an amount").min(0, "Enter an amount").max(1_000_000_000_000, "That amount is too large"),
+    taxable: z.boolean(),
+  })
+  // PAYE for a month may be 0 (nothing to deduct); every other adjustment needs an amount.
+  .refine((v) => v.kind === "paye" || v.amount > 0, { path: ["amount"], message: "Enter an amount above zero" })
+  .transform((v) => (v.kind === "paye" || v.kind === "deduction" ? { ...v, taxable: false } : v));
 
 export const bandSchema = z.object({ upto: z.number().gt(0).nullable(), rate: z.number().min(0).max(100) });
 

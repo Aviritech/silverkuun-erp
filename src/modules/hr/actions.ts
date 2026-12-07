@@ -56,6 +56,7 @@ const PERSONAL_FIELDS = [
   "pension_pin",
   "tax_id",
   "annual_rent",
+  "monthly_paye",
   // Checkboxes: "on" when ticked, missing (so "") when not; personalSchema turns them into true or false.
   "pension_applies",
   "nhf_applies",

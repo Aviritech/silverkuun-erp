@@ -17,7 +17,7 @@ import {
   submitRun,
 } from "@/modules/hr/payroll/actions";
 import { AdjustmentForm } from "@/modules/hr/payroll/components/forms";
-import { ADJUSTMENT_KINDS, RUN_STATUSES, monthLabel } from "@/modules/hr/payroll/constants";
+import { ADJUSTMENT_KINDS, PAYE_BASIS, RUN_STATUSES, monthLabel } from "@/modules/hr/payroll/constants";
 import { getRunBundle, personName, runTotals } from "@/modules/hr/payroll/queries";
 
 function Total({ label, value, hint }: { label: string; value: number; hint?: string }) {
@@ -220,6 +220,11 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                       {[l.gross, l.pension_employee, l.nhf, l.paye, l.deductions, l.net].map((v, i) => (
                         <td key={i} className={`whitespace-nowrap px-3 py-2 text-right tabular-nums ${i === 5 ? "font-medium" : ""}`}>
                           {formatMoney(v)}
+                          {i === 3 && l.paye_basis && l.paye_basis !== "bands" && (
+                            <span className="block text-xs font-normal text-zinc-500" title={PAYE_BASIS[l.paye_basis]}>
+                              {l.paye_basis === "this_month" ? "set this month" : "entered by HR"}
+                            </span>
+                          )}
                         </td>
                       ))}
                     </tr>
@@ -260,7 +265,7 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                     {ADJUSTMENT_KINDS[a.kind]}: {a.description}
                   </span>
                   <span className="ml-2 tabular-nums">{a.kind === "deduction" ? `−${formatMoney(a.amount)}` : formatMoney(a.amount)}</span>
-                  {a.kind !== "deduction" && !a.taxable && <span className="ml-2 text-xs text-zinc-500">not taxed</span>}
+                  {a.kind !== "deduction" && a.kind !== "paye" && !a.taxable && <span className="ml-2 text-xs text-zinc-500">not taxed</span>}
                   <span className="block text-xs text-zinc-500">
                     Added by {staffName(a.created_by)}, {formatDate(a.created_at)}
                   </span>

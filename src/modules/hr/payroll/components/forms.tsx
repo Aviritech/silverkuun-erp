@@ -73,10 +73,14 @@ export function AdjustmentForm({ action, employees }: { action: Action; employee
           <Field label="Description" error={e.description} hint="Shown on the payslip">
             <Input name="description" required />
           </Field>
-          <Field label="Amount (₦)" error={e.amount}>
-            <Input name="amount" type="number" min="0.01" step="0.01" required />
+          <Field
+            label={kind === "paye" ? "PAYE this month (₦)" : "Amount (₦)"}
+            error={e.amount}
+            hint={kind === "paye" ? "Replaces the worked-out or usual PAYE for this person this month only. 0 is allowed." : undefined}
+          >
+            <Input name="amount" type="number" min={kind === "paye" ? "0" : "0.01"} step="0.01" required />
           </Field>
-          {kind !== "deduction" && (
+          {kind !== "deduction" && kind !== "paye" && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" name="taxable" defaultChecked className="h-4 w-4 rounded border-zinc-300" />
               Taxable (untick for a reimbursement of expenses)

@@ -30,6 +30,7 @@ export const DEDUCTION_KINDS = {
   staff_loan: "Staff loan",
   cooperative: "Cooperative",
   union_dues: "Union dues",
+  hmo: "HMO (health insurance)",
   other: "Other",
 } as const;
 export type DeductionKind = keyof typeof DEDUCTION_KINDS;
@@ -40,8 +41,17 @@ export const ADJUSTMENT_KINDS = {
   arrears: "Arrears",
   allowance: "One-off allowance",
   deduction: "One-off deduction",
+  paye: "PAYE for this month",
 } as const;
 export type AdjustmentKind = keyof typeof ADJUSTMENT_KINDS;
+
+/** Where a payslip's PAYE came from. */
+export const PAYE_BASIS = {
+  bands: "Worked out from the PAYE bands",
+  by_hand: "Usual monthly PAYE entered by HR",
+  this_month: "Set for this month on the payroll",
+} as const;
+export type PayeBasis = keyof typeof PAYE_BASIS;
 
 /** Labels for one-off deductions on the payslip as well as recurring ones. */
 export const LINE_DEDUCTION_KINDS: Record<string, string> = { ...DEDUCTION_KINDS, deduction: "One-off deduction" };

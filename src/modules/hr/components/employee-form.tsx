@@ -211,6 +211,13 @@ export function EmployeeForm({ action, employee = {}, placement, lockWorkEmail, 
         >
           <Input name="annual_rent" type="number" min="0" step="0.01" defaultValue={employee.annual_rent ?? ""} />
         </Field>
+        <Field
+          label="Monthly PAYE (₦), entered by hand"
+          error={e.monthly_paye}
+          hint="Leave blank to work it out from the PAYE bands. Can also be changed for one month on the payroll."
+        >
+          <Input name="monthly_paye" type="number" min="0" step="0.01" defaultValue={employee.monthly_paye ?? ""} />
+        </Field>
         <div className="space-y-2 pt-6 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" name="pension_applies" defaultChecked={employee.pension_applies ?? true} className="h-4 w-4 rounded border-zinc-300" />

@@ -59,7 +59,13 @@ export default async function EmployeePayPage({ params }: { params: Promise<{ id
       />
 
       <Card title="Tax and pension">
-        <dl className="grid gap-4 text-sm sm:grid-cols-3">
+        <dl className="grid gap-4 text-sm sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-zinc-500">PAYE</dt>
+            <dd className="mt-0.5">
+              {e.monthly_paye != null ? `${formatMoney(e.monthly_paye)} a month, entered by HR` : "Worked out from the PAYE bands"}
+            </dd>
+          </div>
           <div>
             <dt className="text-xs text-zinc-500">Annual rent (for rent relief)</dt>
             <dd className="mt-0.5">{e.annual_rent ? formatMoney(e.annual_rent) : "None recorded"}</dd>
