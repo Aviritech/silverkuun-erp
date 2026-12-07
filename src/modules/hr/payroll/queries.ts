@@ -2,7 +2,7 @@ import "server-only";
 import { dbFailure } from "@/lib/db-errors";
 import { listOrg } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
-import type { AdjustmentKind, DeductionKind, RunStatus, SalaryComponent, SalaryStatus } from "./constants";
+import type { AdjustmentKind, DeductionKind, PayeBasis, RunStatus, SalaryComponent, SalaryStatus } from "./constants";
 
 export type PayrollRun = {
   id: string;
@@ -38,6 +38,8 @@ export type PayrollLine = Record<SalaryComponent, number> & {
   rent_relief: number;
   annual_taxable: number;
   paye: number;
+  /** Missing until 20261207000040 is run. */
+  paye_basis?: PayeBasis;
   deductions: number;
   net: number;
   bank_name: string | null;
@@ -313,7 +315,7 @@ export async function getEmployeePay(employeeId: string) {
   const supabase = await createClient();
   const { data: employee, error } = await supabase
     .from("employees")
-    .select("id, employee_no, title, first_name, last_name, status, staff_id, branch_id, annual_rent, pension_applies, nhf_applies")
+    .select("id, employee_no, title, first_name, last_name, status, staff_id, branch_id, annual_rent, pension_applies, nhf_applies, monthly_paye")
     .eq("id", employeeId)
     .maybeSingle();
   if (error) throw dbFailure(error);
@@ -361,6 +363,7 @@ export async function getEmployeePay(employeeId: string) {
       staff_id: string | null;
       branch_id: string;
       annual_rent: number | null;
+      monthly_paye: number | null;
       pension_applies: boolean;
       nhf_applies: boolean;
     },

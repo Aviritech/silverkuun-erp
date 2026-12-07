@@ -5,7 +5,14 @@ import { InlineForm } from "@/components/inline-form";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/action-state";
 import { formatMoney } from "@/lib/format";
-import { ADJUSTMENT_KINDS, COMPONENT_KEYS, DEDUCTION_KINDS, SALARY_COMPONENTS } from "../constants";
+import {
+  ADJUSTMENT_KINDS,
+  COMPONENT_KEYS,
+  DEDUCTION_KINDS,
+  SALARY_COMPONENTS,
+  SALARY_SPLIT,
+  splitSalary,
+} from "../constants";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -66,10 +73,14 @@ export function AdjustmentForm({ action, employees }: { action: Action; employee
           <Field label="Description" error={e.description} hint="Shown on the payslip">
             <Input name="description" required />
           </Field>
-          <Field label="Amount (₦)" error={e.amount}>
-            <Input name="amount" type="number" min="0.01" step="0.01" required />
+          <Field
+            label={kind === "paye" ? "PAYE this month (₦)" : "Amount (₦)"}
+            error={e.amount}
+            hint={kind === "paye" ? "Replaces the worked-out or usual PAYE for this person this month only. 0 is allowed." : undefined}
+          >
+            <Input name="amount" type="number" min={kind === "paye" ? "0" : "0.01"} step="0.01" required />
           </Field>
-          {kind !== "deduction" && (
+          {kind !== "deduction" && kind !== "paye" && (
             <label className="flex items-center gap-2 text-sm sm:col-span-2">
               <input type="checkbox" name="taxable" defaultChecked className="h-4 w-4 rounded border-zinc-300" />
               Taxable (untick for a reimbursement of expenses)
@@ -81,9 +92,27 @@ export function AdjustmentForm({ action, employees }: { action: Action; employee
   );
 }
 
+const SPLIT_PERCENT = Object.fromEntries(SALARY_SPLIT.map((p) => [p.key, p.percent])) as Record<string, number>;
+const SPLIT_HINT = SALARY_SPLIT.map((p) => `${SALARY_COMPONENTS[p.key]} ${p.percent}%`).join(", ");
+const EMPTY_PARTS = Object.fromEntries(COMPONENT_KEYS.map((k) => [k, k === "basic" ? "" : "0"])) as Record<string, string>;
+
 export function SalaryForm({ action, defaultMonth }: { action: Action; defaultMonth: string }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [gross, setGross] = useState("");
+  const [values, setValues] = useState<Record<string, string>>(EMPTY_PARTS);
   const total = COMPONENT_KEYS.reduce((sum, k) => sum + (Number(values[k]) || 0), 0);
+
+  // Typing a total fills the parts by Kuun's usual split. HR can still change any part afterwards.
+  function fillFromTotal(raw: string) {
+    setGross(raw);
+    const amount = Number(raw);
+    if (!raw || !(amount > 0)) {
+      setValues(EMPTY_PARTS);
+      return;
+    }
+    const parts = splitSalary(amount);
+    setValues(Object.fromEntries(COMPONENT_KEYS.map((k) => [k, String(parts[k])])));
+  }
+
   return (
     <InlineForm action={action} openLabel="Propose a salary" submitLabel="Propose" variant="primary">
       {(e) => (
@@ -91,15 +120,23 @@ export function SalaryForm({ action, defaultMonth }: { action: Action; defaultMo
           <Field label="Starts from" error={e.effective_from} hint="Salaries start on the first of a month">
             <Input name="effective_from" type="month" defaultValue={toMonth(defaultMonth)} required />
           </Field>
-          <div className="sm:col-span-2" />
+          <div className="sm:col-span-2">
+            <Field label="Monthly salary, total (₦)" hint={`Split automatically: ${SPLIT_HINT}. You can change any part below.`}>
+              <Input type="number" min="0" step="0.01" value={gross} onChange={(ev) => fillFromTotal(ev.target.value)} />
+            </Field>
+          </div>
           {COMPONENT_KEYS.map((k) => (
-            <Field key={k} label={`${SALARY_COMPONENTS[k]} (₦ a month)`} error={e[k]}>
+            <Field
+              key={k}
+              label={`${SALARY_COMPONENTS[k]}${SPLIT_PERCENT[k] ? `, ${SPLIT_PERCENT[k]}%` : ""} (₦ a month)`}
+              error={e[k]}
+            >
               <Input
                 name={k}
                 type="number"
                 min={k === "basic" ? "0.01" : "0"}
                 step="0.01"
-                defaultValue={k === "basic" ? "" : "0"}
+                value={values[k]}
                 required={k === "basic"}
                 onChange={(ev) => setValues((v) => ({ ...v, [k]: ev.target.value }))}
               />
@@ -107,6 +144,9 @@ export function SalaryForm({ action, defaultMonth }: { action: Action; defaultMo
           ))}
           <p className="text-sm sm:col-span-3">
             Total monthly pay: <strong className="tabular-nums">{formatMoney(total)}</strong>
+            {gross && Math.round(total * 100) !== Math.round(Number(gross) * 100) && (
+              <span className="text-amber-700"> (the parts no longer add up to the total you typed)</span>
+            )}
           </p>
           <div className="sm:col-span-3">
             <Field label="Reason" error={e.reason} hint="For example, appointment, promotion or annual review">

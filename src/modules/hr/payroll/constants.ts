@@ -30,6 +30,7 @@ export const DEDUCTION_KINDS = {
   staff_loan: "Staff loan",
   cooperative: "Cooperative",
   union_dues: "Union dues",
+  hmo: "HMO (health insurance)",
   other: "Other",
 } as const;
 export type DeductionKind = keyof typeof DEDUCTION_KINDS;
@@ -40,8 +41,17 @@ export const ADJUSTMENT_KINDS = {
   arrears: "Arrears",
   allowance: "One-off allowance",
   deduction: "One-off deduction",
+  paye: "PAYE for this month",
 } as const;
 export type AdjustmentKind = keyof typeof ADJUSTMENT_KINDS;
+
+/** Where a payslip's PAYE came from. */
+export const PAYE_BASIS = {
+  bands: "Worked out from the PAYE bands",
+  by_hand: "Usual monthly PAYE entered by HR",
+  this_month: "Set for this month on the payroll",
+} as const;
+export type PayeBasis = keyof typeof PAYE_BASIS;
 
 /** Labels for one-off deductions on the payslip as well as recurring ones. */
 export const LINE_DEDUCTION_KINDS: Record<string, string> = { ...DEDUCTION_KINDS, deduction: "One-off deduction" };
@@ -60,4 +70,32 @@ export function thisMonth(): string {
 
 export function salaryTotal(s: Record<SalaryComponent, number | string>): number {
   return COMPONENT_KEYS.reduce((sum, k) => sum + Number(s[k] ?? 0), 0);
+}
+
+/** Kuun's usual split of a total monthly salary (same as the old HR system). Must add up to 100. */
+export const SALARY_SPLIT: { key: SalaryComponent; percent: number }[] = [
+  { key: "basic", percent: 40 },
+  { key: "housing", percent: 30 },
+  { key: "transport", percent: 20 },
+  { key: "utility", percent: 10 },
+];
+
+/**
+ * Splits a total monthly salary into its parts by SALARY_SPLIT, to the kobo.
+ * Any rounding remainder goes to Basic, so the parts always add up to the total.
+ * Parts not in the split (medical, other allowance) are 0.
+ */
+export function splitSalary(total: number): Record<SalaryComponent, number> {
+  const kobo = Math.round(total * 100);
+  const parts = Object.fromEntries(COMPONENT_KEYS.map((k) => [k, 0])) as Record<SalaryComponent, number>;
+  if (!Number.isFinite(kobo) || kobo <= 0) return parts;
+  let given = 0;
+  for (const { key, percent } of SALARY_SPLIT) {
+    const share = Math.floor((kobo * percent) / 100);
+    parts[key] = share;
+    given += share;
+  }
+  parts.basic += kobo - given;
+  for (const k of COMPONENT_KEYS) parts[k] = parts[k] / 100;
+  return parts;
 }

@@ -73,6 +73,11 @@ export const personalSchema = z.object({
     .literal("")
     .transform(() => null)
     .or(z.coerce.number("Enter the annual rent in naira").min(0, "Enter the annual rent in naira")),
+  // Blank: payroll works PAYE out from the bands.
+  monthly_paye: z
+    .literal("")
+    .transform(() => null)
+    .or(z.coerce.number("Enter the monthly PAYE in naira").min(0, "Enter the monthly PAYE in naira")),
   // Checkboxes send "on" when ticked and nothing when not.
   pension_applies: z.preprocess((v) => v === "on" || v === true, z.boolean()),
   nhf_applies: z.preprocess((v) => v === "on" || v === true, z.boolean()),

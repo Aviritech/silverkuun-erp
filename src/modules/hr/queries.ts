@@ -49,6 +49,8 @@ export type Employee = {
   tax_id: string | null;
   annual_rent: number | null;
   pension_applies: boolean;
+  /** Missing until 20261207000040 is run. */
+  monthly_paye?: number | null;
   nhf_applies: boolean;
   created_by: string;
   created_at: string;
