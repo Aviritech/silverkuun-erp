@@ -9,7 +9,10 @@ import { DOCUMENT_TYPES, EMPLOYMENT_TYPES, ID_TYPES, MARITAL_STATUSES, type Docu
 import { BalancesTable } from "@/modules/hr/leave/components/leave-views";
 import { getLeaveBalances, listMyApprovals } from "@/modules/hr/leave/queries";
 import { employeeName, listDepartments, listJobTitles } from "@/modules/hr/queries";
+import { UploadForm } from "@/modules/accounts/components/upload-form";
 import { requireMyEmployee } from "@/modules/me/queries";
+import { saveMySignature, uploadMyPassport } from "@/modules/me/profile/actions";
+import { MySignatureForm } from "@/modules/me/profile/components";
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -63,6 +66,7 @@ export default async function MyOverviewPage() {
   const signed = docs.length ? await supabase.storage.from("hr-documents").createSignedUrls(docs.map((d) => d.storage_path), 120) : { data: [] };
   const urls = new Map((signed.data ?? []).map((s) => [s.path, s.signedUrl ?? undefined]));
 
+  const passport = docs.find((d) => d.document_type === "passport_photo");
   const branch = branches.find((b) => b.id === e.branch_id);
   const department = departments.find((d) => d.code === e.department_code);
   const jobTitle = jobTitles.find((t) => t.id === e.job_title_id);
@@ -116,6 +120,37 @@ export default async function MyOverviewPage() {
           <Detail label="Employment type">{label(EMPLOYMENT_TYPES, e.employment_type)}</Detail>
           <Detail label="Confirmed">{e.confirmed_on ? formatDate(e.confirmed_on) : e.status === "probation" ? "On probation" : null}</Detail>
         </dl>
+      </Card>
+
+      <Card title="My passport photo and signature">
+        <p className="mb-4 text-sm text-zinc-600">
+          Add a recent passport photo and your signature. HR sees them on your record, and they are used where the company needs your photo
+          or signature.
+        </p>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div className="space-y-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Passport photo</p>
+            {passport && urls.get(passport.storage_path) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from Storage
+              <img src={urls.get(passport.storage_path)} alt="Your passport photo" className="h-40 w-32 rounded-md border border-zinc-200 object-cover" />
+            ) : (
+              <p className="text-sm text-zinc-500">No photo yet.</p>
+            )}
+            {passport && <p className="text-xs text-zinc-500">Added {formatDate(passport.uploaded_at)}</p>}
+            <UploadForm action={uploadMyPassport} label={passport ? "Replace photo (JPEG or PNG)" : "Photo (JPEG or PNG)"} accept="image/jpeg,image/png" />
+          </div>
+          <div className="space-y-3">
+            <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">Signature</p>
+            {e.signature_image ? (
+              // eslint-disable-next-line @next/next/no-img-element -- data URL kept on the record
+              <img src={e.signature_image} alt="Your signature" className="h-20 max-w-full rounded-md border border-zinc-200 bg-white object-contain" />
+            ) : (
+              <p className="text-sm text-zinc-500">No signature yet.</p>
+            )}
+            {e.signature_updated_at && <p className="text-xs text-zinc-500">Saved {formatDate(e.signature_updated_at)}</p>}
+            <MySignatureForm action={saveMySignature} hasSignature={Boolean(e.signature_image)} />
+          </div>
+        </div>
       </Card>
 
       <Card title="My personal details">
