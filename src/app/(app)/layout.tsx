@@ -23,7 +23,8 @@ function initials(name: string) {
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [staff, employee] = await Promise.all([getCurrentStaff(), getMyEmployee()]);
   const modules = visibleModules(staff.permissions);
-  // Everyone's own HR comes first; staff without an employee record still get policies, payment proofs, the organogram and "Speak up".
+  // Everyone's own HR comes first. Every login gets an employee record (made from the login if HR hasn't entered them);
+  // a login that can't have one yet (an HR record waiting to be linked) still gets policies, payment proofs, the organogram and "Speak up".
   const myHr = { department: "me", name: "My HR", nav: employee ? [...myHrNav, ...everyoneNav] : everyoneNav };
   // Any staff member can bring in a client, so everyone has their own client list and sign-up links.
   const myClients = { department: "clients", name: "My clients", nav: myClientsNav };

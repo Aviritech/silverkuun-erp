@@ -3,13 +3,14 @@ import { Badge, ButtonLink, EmptyState, Input, PageHeader, Select } from "@/comp
 import { requireModule, requirePermission } from "@/lib/auth/session";
 import { listOrg } from "@/lib/org";
 import { systemModule } from "@/modules/system/module";
-import { listRoles, listStaff, scopeLabel } from "@/modules/system/queries";
+import { listAllDepartments, listRoles, listStaff, scopeLabel } from "@/modules/system/queries";
 
-export default async function StaffAccessPage({ searchParams }: { searchParams: Promise<{ q?: string; show?: string }> }) {
+export default async function StaffAccessPage({ searchParams }: { searchParams: Promise<{ q?: string; show?: string; department?: string }> }) {
   await requireModule(systemModule);
   const me = await requirePermission("staff.read");
-  const { q, show = "active" } = await searchParams;
-  const [staff, roles, { branches, regions }] = await Promise.all([listStaff(), listRoles(), listOrg()]);
+  const { q, show = "active", department = "" } = await searchParams;
+  const [staff, roles, departments, { branches, regions }] = await Promise.all([listStaff(), listRoles(), listAllDepartments(), listOrg()]);
+  const departmentName = new Map(departments.map((d) => [d.code, d.name]));
   const roleName = new Map(roles.map((r) => [r.code, r.name]));
   const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const regionName = new Map(regions.map((r) => [r.id, r.name]));
@@ -17,6 +18,7 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
   const search = q?.trim().toLowerCase();
   const rows = staff
     .filter((s) => (show === "inactive" ? !s.is_active : show === "all" ? true : s.is_active))
+    .filter((s) => !department || s.department_code === department)
     .filter((s) => !search || s.full_name.toLowerCase().includes(search) || s.email.toLowerCase().includes(search));
 
   return (
@@ -30,6 +32,16 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
         <div className="min-w-56 flex-1">
           <Input name="q" defaultValue={q} placeholder="Search name or email" aria-label="Search" />
         </div>
+        <div className="w-52">
+          <Select name="department" defaultValue={department} aria-label="Department">
+            <option value="">All departments</option>
+            {departments.map((d) => (
+              <option key={d.code} value={d.code}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+        </div>
         <div className="w-40">
           <Select name="show" defaultValue={show} aria-label="Show">
             <option value="active">Active</option>
@@ -41,6 +53,9 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
           Filter
         </button>
       </form>
+      <p className="mb-2 text-sm text-zinc-500">
+        {rows.length} {rows.length === 1 ? "person" : "people"}
+      </p>
       <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
         {rows.length === 0 ? (
           <EmptyState>Nobody matches.</EmptyState>
@@ -49,6 +64,7 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
             <thead className="border-b border-zinc-200 text-zinc-500">
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
+                <th className="px-4 py-2 font-medium">Department</th>
                 <th className="px-4 py-2 font-medium">Roles</th>
                 <th className="px-4 py-2 font-medium">Status</th>
               </tr>
@@ -61,6 +77,10 @@ export default async function StaffAccessPage({ searchParams }: { searchParams: 
                       {s.full_name}
                     </Link>
                     <div className="text-xs text-zinc-500">{s.email}</div>
+                  </td>
+                  <td className="px-4 py-2">
+                    {departmentName.get(s.department_code) ?? s.department_code}
+                    {s.home_branch_id && <div className="text-xs text-zinc-500">{branchName.get(s.home_branch_id)}</div>}
                   </td>
                   <td className="px-4 py-2">
                     {s.staff_roles.length === 0 ? (
