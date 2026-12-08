@@ -26,7 +26,7 @@ export default async function EditEmployeePage({ params }: { params: Promise<{ i
         <EmployeeForm
           action={updateEmployee.bind(null, employee.id)}
           employee={employee}
-          lockWorkEmail={employee.staff_id !== null}
+          signsInWithWorkEmail={employee.staff_id !== null}
           submitLabel="Save changes"
         />
       </Card>

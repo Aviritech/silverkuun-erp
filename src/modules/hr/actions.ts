@@ -100,12 +100,64 @@ export async function updateEmployee(employeeId: string, _prev: ActionState, for
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
   const supabase = await createClient();
-  const { data, error } = await supabase.from("employees").update(parsed.data).eq("id", employeeId).select("id");
+  const { data: current, error: readError } = await supabase
+    .from("employees")
+    .select("staff_id, work_email")
+    .eq("id", employeeId)
+    .maybeSingle<{ staff_id: string | null; work_email: string | null }>();
+  if (readError) return { error: friendlyDbError(readError) };
+  if (!current) return { error: "You can't edit this employee." };
+
+  // A linked record's work email is the person's sign-in email: it changes through its own steps, not this update.
+  const { work_email: workEmail, ...rest } = parsed.data;
+  if (current.staff_id) {
+    if (!workEmail) return { fieldErrors: { work_email: "They sign in with this email, so it can't be empty" } };
+    const changed = await changeSignInEmail(employeeId, current.staff_id, current.work_email ?? "", workEmail);
+    if (changed) return changed;
+  }
+
+  const { data, error } = await supabase
+    .from("employees")
+    .update(current.staff_id ? rest : parsed.data)
+    .eq("id", employeeId)
+    .select("id");
   if (error) return { error: friendlyDbError(error) };
   if (!data?.length) return { error: "You can't edit this employee." };
 
   revalidatePath(employeePath(employeeId));
   redirect(employeePath(employeeId));
+}
+
+/**
+ * Moves a person with an ERP login to a new sign-in email. The database checks HR may manage them and that the email
+ * is free, and changes the HR record and the login; then the Supabase Auth login follows. If Auth refuses, the
+ * records are put back. Their password and sessions are unchanged. Returns an error state, or nothing when done.
+ */
+async function changeSignInEmail(
+  employeeId: string,
+  staffId: string,
+  oldEmail: string,
+  newEmail: string,
+): Promise<ActionState | undefined> {
+  const email = newEmail.trim().toLowerCase();
+  if (email === oldEmail.toLowerCase()) return undefined;
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("change_employee_sign_in_email", { p_employee_id: employeeId, p_email: email });
+  if (error) {
+    if (error.code === "23505") return { fieldErrors: { work_email: "Another login already uses that email" } };
+    return { error: friendlyDbError(error) };
+  }
+
+  const { error: authError } = await authAdmin().updateUserById(staffId, { email, email_confirm: true });
+  if (authError) {
+    await supabase.rpc("change_employee_sign_in_email", { p_employee_id: employeeId, p_email: oldEmail });
+    const taken = authError.code === "email_exists" || /already been registered/i.test(authError.message);
+    return taken ? { fieldErrors: { work_email: "Another login already uses that email" } } : { error: authError.message };
+  }
+  console.info("Sign-in email changed by HR", { employeeId, staffId });
+  revalidatePath("/system", "layout");
+  return undefined;
 }
 
 export async function confirmEmployee(employeeId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

@@ -18,7 +18,8 @@ type Props = {
     canEnterActive: boolean;
   };
   /** The work email is the sign-in name once a login exists. */
-  lockWorkEmail?: boolean;
+  /** The record has an ERP login, so the work email is their sign-in email. */
+  signsInWithWorkEmail?: boolean;
   submitLabel: string;
 };
 
@@ -30,7 +31,7 @@ function Options({ choices }: { choices: Record<string, string> }) {
   ));
 }
 
-export function EmployeeForm({ action, employee = {}, placement, lockWorkEmail, submitLabel }: Props) {
+export function EmployeeForm({ action, employee = {}, placement, signsInWithWorkEmail, submitLabel }: Props) {
   const [state, formAction, pending] = useFormAction(action, {});
   const e = state.fieldErrors ?? {};
 
@@ -147,9 +148,9 @@ export function EmployeeForm({ action, employee = {}, placement, lockWorkEmail, 
         <Field
           label="Work email"
           error={e.work_email}
-          hint={lockWorkEmail ? "Their sign-in name; it can't be changed here" : "Needed for an ERP login"}
+          hint={signsInWithWorkEmail ? "Their sign-in email: if you change it, they sign in with the new one (same password)" : "Needed for an ERP login"}
         >
-          <Input name="work_email" type="email" defaultValue={employee.work_email ?? ""} readOnly={lockWorkEmail} />
+          <Input name="work_email" type="email" defaultValue={employee.work_email ?? ""} required={signsInWithWorkEmail} />
         </Field>
         <div className="sm:col-span-4">
           <Field label="Residential address" error={e.address}>
