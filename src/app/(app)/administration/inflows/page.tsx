@@ -88,7 +88,7 @@ export default async function InflowsFromAccountsPage() {
           label="Logged, awaiting verification"
           icon="check"
           value={recent.filter((t) => t.status === "logged" && !t.contribution_verified).length}
-          hint="Branch Manager verifies on the member's plan"
+          hint="Goes straight to the Receipts Confirmation Accountant"
         />
         <StatCard label="Sent back to Accounts" icon="alert" value={recent.filter((t) => t.status === "returned").length} hint="Recently" />
       </StatGrid>

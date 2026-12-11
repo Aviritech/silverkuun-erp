@@ -1,8 +1,8 @@
 export type ProofStatus = "submitted" | "accepted" | "rejected" | "withdrawn";
 
 export const PROOF_STATUSES: Record<ProofStatus, { label: string; tone: "amber" | "green" | "red" | "gray" }> = {
-  submitted: { label: "With Accounts", tone: "amber" },
-  accepted: { label: "Accepted", tone: "green" },
+  submitted: { label: "Waiting for confirmation", tone: "amber" },
+  accepted: { label: "Confirmed", tone: "green" },
   rejected: { label: "Rejected", tone: "red" },
   withdrawn: { label: "Withdrawn", tone: "gray" },
 };

@@ -744,3 +744,10 @@ export async function rejectClientProof(id: string, _prev: ActionState, formData
   revalidatePath("/clients", "layout");
   return result;
 }
+
+/** The Receipts Confirmation Accountant confirms a contribution a branch recorded: verifies it, raises and posts the receipt. */
+export async function confirmBranchContribution(contributionId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const bankAccountId = String(formData.get("bank_account_id") ?? "");
+  if (!bankAccountId) return { fieldErrors: { bank_account_id: "Choose the account the money reached" } };
+  return runWorkflow("confirm_branch_contribution", { p_contribution_id: contributionId, p_bank_account_id: bankAccountId }, "/accounts/client-proofs");
+}

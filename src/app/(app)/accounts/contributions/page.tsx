@@ -108,7 +108,7 @@ export default async function SavingsPayInsPage() {
       <PageHeader
         eyebrow="Member receipts"
         title="Savings pay-in confirmation"
-        description="Pay-ins Operations recorded and the Branch Manager verified. Check each against the bank or cash evidence, say which account the money went into, and send it for confirmation; once approved it posts to the member's savings."
+        description="Pay-ins Operations recorded and the Branch Manager verified. The Receipts Confirmation Accountant can also confirm these directly in Receipts to confirm. Check each against the bank or cash evidence, say which account the money went into, and send it for confirmation; once approved it posts to the member's savings."
         actions={
           <ButtonLink href="/accounts/bank" variant="secondary">
             Import bank statement

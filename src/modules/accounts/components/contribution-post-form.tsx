@@ -9,10 +9,12 @@ export function ContributionPostForm({
   action,
   banks,
   defaultBankId,
+  submitLabel = "Send for confirmation",
 }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   banks: { id: string; name: string }[];
   defaultBankId?: string;
+  submitLabel?: string;
 }) {
   const [state, formAction, pending] = useFormAction(action, {});
   return (
@@ -28,7 +30,7 @@ export function ContributionPostForm({
         </Select>
       </div>
       <Button type="submit" variant="secondary" disabled={pending} className="mt-1">
-        {pending ? "Sending…" : "Send for confirmation"}
+        {pending ? "Working…" : submitLabel}
       </Button>
       {(state.error || state.fieldErrors?.bank_account_id) && (
         <span className="w-full text-xs text-red-700">{state.error ?? state.fieldErrors?.bank_account_id}</span>

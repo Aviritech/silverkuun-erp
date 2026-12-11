@@ -9,6 +9,8 @@ const OTHER_STAFF = "00000000-0000-0000-0000-0000000002c1";
 const MANAGER = "00000000-0000-0000-0000-0000000002b1";
 const RECEIPTS = "00000000-0000-0000-0000-0000000002e1";
 const ABUJA_RECEIPTS = "00000000-0000-0000-0000-0000000002e3";
+const CONFIRMER = "00000000-0000-0000-0000-0000000002e5"; // Receipts Confirmation Accountant (org-wide)
+const ABUJA_OFFICER = "00000000-0000-0000-0000-0000000002a3";
 
 let db: PGlite;
 let lagos: string;
@@ -35,7 +37,15 @@ async function commitAs<T>(userId: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-type Proof = { id: string; proof_no: string; status: string; top_up_request_id: string | null; decision_note: string | null };
+type Proof = {
+  id: string;
+  proof_no: string;
+  status: string;
+  top_up_request_id: string | null;
+  decision_note: string | null;
+  contribution_id: string | null;
+  transaction_id: string | null;
+};
 let fileCounter = 0;
 
 async function upload(by: string, branch: string) {
@@ -45,12 +55,13 @@ async function upload(by: string, branch: string) {
   return path;
 }
 
-async function submit(by: string, member: string, path: string, opts: { amount?: number; type?: string } = {}) {
+async function submit(by: string, member: string, path: string, opts: { amount?: number; type?: string; ref?: string } = {}) {
+  fileCounter += 1;
   return (
     await commitAs(by, () =>
       db.query<Proof>(
-        `select * from submit_client_payment_proof($1, $2, current_date - 1, 'bank_transfer', 'TRF-55', $3, null, 'Paid at the bank', 'receipt.pdf', $4, 'application/pdf', 2000)`,
-        [member, opts.amount ?? 20000, opts.type ?? "contribution", path],
+        `select * from submit_client_payment_proof($1, $2, current_date - 1, 'bank_transfer', $5, $3, null, 'Paid at the bank', 'receipt.pdf', $4, 'application/pdf', 2000)`,
+        [member, opts.amount ?? 20000, opts.type ?? "contribution", path, opts.ref ?? `TRF-${fileCounter}`],
       ),
     )
   ).rows[0];
@@ -68,6 +79,8 @@ beforeAll(async () => {
   await addStaff(MANAGER, "branch_operations", "branch_manager", lagos);
   await addStaff(RECEIPTS, "accounts", "receipts_accountant", lagos);
   await addStaff(ABUJA_RECEIPTS, "accounts", "receipts_accountant", abuja);
+  await addStaff(CONFIRMER, "accounts", "receipts_confirmer", null);
+  await addStaff(ABUJA_OFFICER, "administration", "admin_officer", abuja);
 
   await db.exec("insert into ledger_accounts (code, name, account_type, parent_code, cash_flow_class) values ('1131', 'Lagos bank', 'asset', '1130', 'cash')");
   lagosBank = (await db.query<{ id: string }>("insert into bank_accounts (branch_id, name, ledger_account_code) values ($1, 'Lagos', '1131') returning id", [lagos])).rows[0].id;
@@ -125,53 +138,116 @@ describe("payment proofs staff send for their clients", () => {
     ).rejects.toThrow(/row-level security/);
   });
 
-  it("waits for Accounts, and Accounts only accepts once the client's file is approved", async () => {
+  it("goes straight to the Receipts Confirmation Accountant, who records it on the plan and posts the receipt", async () => {
     const proof = await submit(MARKETER, memberId, await upload(MARKETER, lagos));
     expect(proof).toMatchObject({ status: "submitted" });
     expect(proof.proof_no).toMatch(/^PRF-\d{6}$/);
 
-    const seen = await commitAs(RECEIPTS, () => db.query<{ id: string; submitted_by_name: string }>("select * from client_payment_proof_list()"));
+    const seen = await commitAs(CONFIRMER, () => db.query<{ id: string; submitted_by_name: string }>("select * from client_payment_proof_list()"));
     expect(seen.rows.map((r) => r.id)).toContain(proof.id);
     const notSeen = await commitAs(ABUJA_RECEIPTS, () => db.query<{ id: string }>("select * from client_payment_proof_list()"));
     expect(notSeen.rows.map((r) => r.id)).not.toContain(proof.id);
     const other = await commitAs(OTHER_STAFF, () => db.query<{ id: string }>("select * from client_payment_proof_list()"));
     expect(other.rows).toHaveLength(0);
 
-    await expect(commitAs(RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(
+    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(
       /isn't approved yet/,
     );
-    await expect(commitAs(ABUJA_RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(
+    await approveMember();
+    // Other accountants no longer confirm member receipts.
+    await expect(commitAs(RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rejects.toThrow(
+      /only the Receipts Confirmation Accountant/,
+    );
+    await expect(commitAs(ABUJA_RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rejects.toThrow(
       /not found/,
     );
+    // The plan is needed now: nobody in the branch picks it later.
+    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(/active plan/);
 
-    await approveMember();
     const accepted = (
-      await commitAs(RECEIPTS, () => db.query<Proof>("select * from accept_client_payment_proof($1, $2, null, $3, 'Seen on statement')", [proof.id, lagosBank, planId]))
+      await commitAs(CONFIRMER, () => db.query<Proof>("select * from accept_client_payment_proof($1, $2, null, $3, 'Seen on statement')", [proof.id, lagosBank, planId]))
     ).rows[0];
-    expect(accepted.status).toBe("accepted");
+    expect(accepted).toMatchObject({ status: "accepted", top_up_request_id: null });
 
-    // It became a member inflow with the branch, ready for the officer to log on the plan.
-    const inflow = (
-      await db.query<{ status: string; inflow_type: string; amount: string; matched_member_id: string; matched_plan_id: string; note: string; requested_by: string }>(
-        "select * from top_up_requests where id = $1",
-        [accepted.top_up_request_id],
+    const c = (
+      await db.query<{ kind: string; amount: string; verified_by: string; recorded_by: string; member_plan_id: string }>(
+        "select * from contributions where id = $1",
+        [accepted.contribution_id],
       )
     ).rows[0];
-    expect(inflow).toMatchObject({ status: "with_branch", inflow_type: "contribution", matched_member_id: memberId, matched_plan_id: planId, requested_by: RECEIPTS });
-    expect(Number(inflow.amount)).toBe(20000);
-    expect(inflow.note).toContain(proof.proof_no);
+    expect(c).toMatchObject({ kind: "scheduled", verified_by: CONFIRMER, recorded_by: MARKETER, member_plan_id: planId });
+    expect(Number(c.amount)).toBe(20000);
 
-    await commitAs(OFFICER, () => db.query("select log_top_up($1, $2, null)", [accepted.top_up_request_id, planId]));
-    const mine = await commitAs(MARKETER, () => db.query<{ inflow_status: string; inflow_no: string }>("select * from client_payment_proof_list() where id = $1", [proof.id]));
-    expect(mine.rows[0]).toMatchObject({ inflow_status: "logged" });
+    const t = (
+      await db.query<{ status: string; created_by: string; submitted_by: string; approved_by: string; journal_entry_id: string; contribution_id: string }>(
+        "select * from finance_transactions where id = $1",
+        [accepted.transaction_id],
+      )
+    ).rows[0];
+    expect(t).toMatchObject({ status: "posted", created_by: MARKETER, submitted_by: MARKETER, approved_by: CONFIRMER, contribution_id: accepted.contribution_id });
+    const credit = await db.query<{ credit: string }>(
+      "select credit from journal_lines where entry_id = $1 and account_code = '2110' and member_id = $2",
+      [t.journal_entry_id, memberId],
+    );
+    expect(Number(credit.rows[0].credit)).toBe(20000);
+
+    const mine = await commitAs(MARKETER, () => db.query<{ receipt_status: string; receipt_no: string }>("select * from client_payment_proof_list() where id = $1", [proof.id]));
+    expect(mine.rows[0]).toMatchObject({ receipt_status: "posted" });
+    expect(mine.rows[0].receipt_no).toMatch(/^RCT-/);
+  });
+
+  it("lets Operations upload receipts for members of their own branch", async () => {
+    await expect(submit(ABUJA_OFFICER, memberId, await upload(ABUJA_OFFICER, lagos))).rejects.toThrow(/members of your branch/);
+    const proof = await submit(OFFICER, memberId, await upload(OFFICER, lagos), { type: "top_up", amount: 7000 });
+    const branchSees = await commitAs(MANAGER, () => db.query<{ id: string }>("select * from client_payment_proof_list()"));
+    expect(branchSees.rows.map((r) => r.id)).not.toContain(proof.id); // the manager doesn't record contributions
+    const officerSees = await commitAs(OFFICER, () => db.query<{ id: string }>("select * from client_payment_proof_list()"));
+    expect(officerSees.rows.map((r) => r.id)).toContain(proof.id);
+
+    const accepted = (await commitAs(CONFIRMER, () => db.query<Proof>("select * from accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rows[0];
+    const c = (await db.query<{ kind: string; recorded_by: string }>("select * from contributions where id = $1", [accepted.contribution_id])).rows[0];
+    expect(c).toMatchObject({ kind: "top_up", recorded_by: OFFICER });
+  });
+
+  it("isn't confirmed by the person who uploaded it", async () => {
+    await db.exec("insert into staff_roles (staff_id, role_code, branch_id) values ('" + CONFIRMER + "', 'admin_officer', '" + lagos + "')");
+    const proof = await submit(CONFIRMER, memberId, await upload(CONFIRMER, lagos));
+    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rejects.toThrow(
+      /you sent this receipt/,
+    );
+    await commitAs(CONFIRMER, () => db.query("select withdraw_client_payment_proof($1)", [proof.id]));
+    await db.exec("delete from staff_roles where staff_id = '" + CONFIRMER + "' and role_code = 'admin_officer'");
+  });
+
+  it("lets the Receipts Confirmation Accountant confirm a contribution a branch recorded, without the Branch Manager", async () => {
+    const id = (
+      await commitAs(OFFICER, () =>
+        db.query<{ id: string }>(
+          `insert into contributions (member_plan_id, member_id, branch_id, kind, amount, paid_on, payment_method, reference)
+           values ($1, $2, $3, 'scheduled', 5000, current_date, 'cash', 'CASH-1') returning id`,
+          [planId, memberId, lagos],
+        ),
+      )
+    ).rows[0].id;
+    const queue = await commitAs(CONFIRMER, () => db.query<{ id: string }>("select * from contributions_to_confirm()"));
+    expect(queue.rows.map((r) => r.id)).toContain(id);
+    await expect(commitAs(RECEIPTS, () => db.query("select confirm_branch_contribution($1, $2)", [id, lagosBank]))).rejects.toThrow(
+      /only the Receipts Confirmation Accountant/,
+    );
+    const t = (await commitAs(CONFIRMER, () => db.query<{ status: string; submitted_by: string }>("select * from confirm_branch_contribution($1, $2)", [id, lagosBank]))).rows[0];
+    expect(t).toMatchObject({ status: "posted", submitted_by: OFFICER });
+    const after = await commitAs(CONFIRMER, () => db.query<{ id: string }>("select * from contributions_to_confirm()"));
+    expect(after.rows.map((r) => r.id)).not.toContain(id);
+    await expect(commitAs(CONFIRMER, () => db.query("select confirm_branch_contribution($1, $2)", [id, lagosBank]))).rejects.toThrow(/already has a receipt/);
   });
 
   it("goes back to the sender with a reason when Accounts can't match it", async () => {
     const proof = await submit(MARKETER, memberId, await upload(MARKETER, lagos), { type: "top_up" });
-    await expect(commitAs(RECEIPTS, () => db.query("select reject_client_payment_proof($1, '')", [proof.id]))).rejects.toThrow(/say why/);
-    const rejected = (await commitAs(RECEIPTS, () => db.query<Proof>("select * from reject_client_payment_proof($1, 'Not on the statement')", [proof.id]))).rows[0];
+    await expect(commitAs(RECEIPTS, () => db.query("select reject_client_payment_proof($1, 'No')", [proof.id]))).rejects.toThrow(/only the Receipts/);
+    await expect(commitAs(CONFIRMER, () => db.query("select reject_client_payment_proof($1, '')", [proof.id]))).rejects.toThrow(/say why/);
+    const rejected = (await commitAs(CONFIRMER, () => db.query<Proof>("select * from reject_client_payment_proof($1, 'Not on the statement')", [proof.id]))).rows[0];
     expect(rejected).toMatchObject({ status: "rejected", decision_note: "Not on the statement", top_up_request_id: null });
-    await expect(commitAs(RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(/isn't waiting/);
+    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rejects.toThrow(/isn't waiting/);
   });
 
   it("can be withdrawn by the sender while it waits, and never edited directly", async () => {
@@ -181,16 +257,5 @@ describe("payment proofs staff send for their clients", () => {
     expect(Number((await db.query<{ amount: string }>("select amount from client_payment_proofs where id = $1", [proof.id])).rows[0].amount)).toBe(20000);
     const w = (await commitAs(MARKETER, () => db.query<Proof>("select * from withdraw_client_payment_proof($1)", [proof.id]))).rows[0];
     expect(w.status).toBe("withdrawn");
-  });
-
-  it("isn't accepted by the accountant who sent it", async () => {
-    // An accountant who brought in a client of their own.
-    await db.exec("select set_config('app.workflow', 'on', false)");
-    await db.query("update members set introduced_by = $2 where id = $1", [memberId, RECEIPTS]);
-    await db.exec("select set_config('app.workflow', 'off', false)");
-    const proof = await submit(RECEIPTS, memberId, await upload(RECEIPTS, lagos));
-    await expect(commitAs(RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(
-      /someone else in Accounts/,
-    );
   });
 });

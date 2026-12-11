@@ -119,6 +119,7 @@ export async function sendPaymentProof(_prev: ActionState, formData: FormData): 
     payment_method: formData.get("payment_method") ?? "",
     reference: formData.get("reference") ?? "",
     inflow_type: formData.get("inflow_type") ?? "",
+    member_plan_id: formData.get("member_plan_id") ?? "",
     note: formData.get("note") ?? "",
   });
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
@@ -128,9 +129,10 @@ export async function sendPaymentProof(_prev: ActionState, formData: FormData): 
   if (file.size > PROOF_MAX_BYTES) return { fieldErrors: { file: "Files can be at most 10 MB" } };
 
   const supabase = await createClient();
-  // Members the person brought in are readable to them, so this also stops anyone else's client early.
-  const { data: member } = await supabase.from("members").select("id, branch_id, introduced_by").eq("id", parsed.data.member_id).maybeSingle();
-  if (!member || member.introduced_by !== staff.id) return { fieldErrors: { member_id: "Choose one of your clients" } };
+  // Members the person brought in (or, for Operations, their branch's members) are readable to them, so this stops
+  // anyone else's client early. The database checks who may send it.
+  const { data: member } = await supabase.from("members").select("id, branch_id").eq("id", parsed.data.member_id).maybeSingle();
+  if (!member) return { fieldErrors: { member_id: "Choose one of your clients" } };
 
   const safeName = file.name.replace(/[^\w.-]+/g, "_").slice(-100);
   const storagePath = `${member.branch_id}/${staff.id}/${randomUUID()}-${safeName}`;
@@ -145,7 +147,7 @@ export async function sendPaymentProof(_prev: ActionState, formData: FormData): 
     p_payment_method: v.payment_method,
     p_reference: v.reference,
     p_inflow_type: v.inflow_type,
-    p_member_plan_id: null,
+    p_member_plan_id: v.member_plan_id,
     p_note: v.note,
     p_file_name: file.name.slice(0, 200),
     p_storage_path: storagePath,
@@ -154,8 +156,9 @@ export async function sendPaymentProof(_prev: ActionState, formData: FormData): 
   });
   if (error) return { error: friendlyDbError(error) };
   revalidatePath("/clients", "layout");
+  revalidatePath(`/administration/members/${v.member_id}`);
   revalidatePath("/accounts/client-proofs");
-  return { ok: true, message: "Sent to Accounts. You'll see here when they accept it." };
+  return { ok: true, message: "Sent to the Receipts Confirmation Accountant. You'll see here when it's confirmed." };
 }
 
 export async function withdrawPaymentProof(id: string): Promise<ActionState> {

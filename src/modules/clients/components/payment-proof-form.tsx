@@ -12,26 +12,29 @@ type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 const today = () => new Date().toISOString().slice(0, 10);
 
 /**
- * Proof of a client's payment, for Accounts to check. With `clients` the sender picks which client; with `memberId`
- * it is for that client.
+ * A member's payment receipt, for the Receipts Confirmation Accountant to confirm. With `clients` the sender picks which
+ * client; with `memberId` it is for that member, and with `planId` for that plan too.
  */
 export function PaymentProofForm({
   action,
   clients,
   memberId,
-  openLabel = "Send payment proof",
+  planId,
+  openLabel = "Upload payment receipt",
   variant = "primary",
 }: {
   action: Action;
   clients?: { member_id: string; full_name: string; membership_no: string | null }[];
   memberId?: string;
+  planId?: string;
   openLabel?: string;
   variant?: "primary" | "secondary";
 }) {
   return (
-    <InlineForm action={withStagedUploads(action)} openLabel={openLabel} submitLabel="Send to Accounts" variant={variant}>
+    <InlineForm action={withStagedUploads(action)} openLabel={openLabel} submitLabel="Send for confirmation" variant={variant}>
       {(e) => (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {planId && <input type="hidden" name="member_plan_id" value={planId} />}
           {memberId ? (
             <input type="hidden" name="member_id" value={memberId} />
           ) : (
@@ -75,11 +78,11 @@ export function PaymentProofForm({
           <Field label="Transaction reference (optional)" error={e.reference}>
             <Input name="reference" maxLength={120} />
           </Field>
-          <Field label="Proof of payment (PDF, JPEG or PNG, up to 10 MB)" error={e.file}>
+          <Field label="Receipt (PDF, JPEG or PNG, up to 10 MB)" error={e.file}>
             <Input name="file" type="file" accept="application/pdf,image/jpeg,image/png" required />
           </Field>
           <div className="sm:col-span-2">
-            <Field label="Note for Accounts (optional)" error={e.note}>
+            <Field label="Note for the confirming accountant (optional)" error={e.note}>
               <Textarea name="note" rows={1} maxLength={500} placeholder="e.g. For the Gold plan, paid at the Utako branch" />
             </Field>
           </div>

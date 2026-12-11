@@ -6,7 +6,7 @@ import { PaymentProofList } from "@/modules/clients/components/payment-proof-lis
 import { listPaymentProofs } from "@/modules/clients/proofs";
 import { listMyClients } from "@/modules/clients/queries";
 
-/** Proof of payments the signed-in staff member's clients made, sent to Accounts to check. */
+/** Receipts for payments the signed-in staff member's clients made, sent to the Receipts Confirmation Accountant. */
 export default async function ClientPaymentsPage() {
   const staff = await getCurrentStaff();
   const [clients, proofs] = await Promise.all([listMyClients(), listPaymentProofs()]);
@@ -18,7 +18,7 @@ export default async function ClientPaymentsPage() {
     <div className="max-w-5xl space-y-6">
       <PageHeader
         title="Client payments"
-        description="When a client you brought in pays, send Accounts the proof (receipt, transfer screenshot or teller). Accounts checks the money arrived and sends it to the client's branch, where Operations logs it on the right plan."
+        description="When a client you brought in pays, upload the receipt (transfer screenshot, teller or POS slip). It goes straight to the Receipts Confirmation Accountant, who checks the money arrived and credits it to the client's plan."
         actions={
           clients.length > 0 && (
             <PaymentProofForm action={sendPaymentProof} clients={clients.map((c) => ({ member_id: c.member_id, full_name: c.full_name, membership_no: c.membership_no }))} />
@@ -28,10 +28,10 @@ export default async function ClientPaymentsPage() {
       {clients.length === 0 && (
         <p className="text-sm text-zinc-600">You have no clients yet. Clients you bring in appear in My clients, and you can send proof of their payments here.</p>
       )}
-      <Card title={`With Accounts (${waiting.length})`}>
+      <Card title={`Waiting for confirmation (${waiting.length})`}>
         <PaymentProofList proofs={waiting} />
       </Card>
-      <Card title="Checked by Accounts">
+      <Card title="Confirmed or rejected">
         <PaymentProofList proofs={done.slice(0, 50)} />
       </Card>
     </div>

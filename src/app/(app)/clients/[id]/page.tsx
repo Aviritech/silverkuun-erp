@@ -121,7 +121,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
       )}
 
       <Card
-        title="Payment proofs sent to Accounts"
+        title="Payment receipts sent for confirmation"
         actions={<PaymentProofForm action={sendPaymentProof} memberId={member.id} variant="secondary" />}
       >
         <PaymentProofList proofs={proofs.filter((p) => p.member_id === member.id && p.submitted_by === staff.id)} showClient={false} />

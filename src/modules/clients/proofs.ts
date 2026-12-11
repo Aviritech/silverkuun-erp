@@ -5,7 +5,7 @@ import type { InflowType } from "@/modules/accounts/top-ups";
 export { PROOF_STATUSES, type ProofStatus } from "./proof-constants";
 import type { ProofStatus } from "./proof-constants";
 
-/** A row from client_payment_proof_list(): proof of a client's payment a staff member sent to Accounts. */
+/** A row from client_payment_proof_list(): a member's payment receipt sent to the Receipts Confirmation Accountant. */
 export type PaymentProof = {
   id: string;
   proof_no: string;
@@ -35,11 +35,13 @@ export type PaymentProof = {
   decision_note: string | null;
   inflow_no: string | null;
   inflow_status: string | null;
+  receipt_no: string | null;
+  receipt_status: string | null;
 };
 
 export const PROOF_BUCKET = "client-payment-proofs";
 
-/** Proofs the signed-in person may see (their own, and Accounts' branches'), each with a short-lived link to its file. */
+/** Receipts the signed-in person may see (their own, Accounts' and Operations' branches'), each with a short-lived link to its file. */
 export async function listPaymentProofs(): Promise<(PaymentProof & { file_url: string | null })[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("client_payment_proof_list");

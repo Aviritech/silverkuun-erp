@@ -46,7 +46,7 @@ export default async function AccountsInflowsPage() {
       <PageHeader
         eyebrow="Member receipts"
         title="Member inflows"
-        description="When money for a member reaches the company, record it here and say what it is for: their regular contribution or a top up. Search for the member to send it straight to their branch, or type the name on the transfer and choose the branch. That branch's officer confirms the member and logs it against their plan; the Branch Manager verifies it and it comes back to you in Savings pay-ins to post."
+        description="When money for a member reaches the company, record it here and say what it is for: their regular contribution or a top up. Search for the member to send it straight to their branch, or type the name on the transfer and choose the branch. That branch's officer confirms the member and logs it against their plan, and it goes straight to the Receipts Confirmation Accountant to confirm."
         actions={<TopUpForm action={initiateTopUp.bind(null, null)} branches={branches} banks={bankChoices} />}
       />
       <StatGrid>
@@ -58,7 +58,7 @@ export default async function AccountsInflowsPage() {
           value={returned.length}
           hint="Send to another branch, or cancel"
         />
-        <StatCard label="Logged, awaiting verification" icon="check" value={logged.filter((t) => !t.contribution_verified).length} hint="Branch Manager verifies next" />
+        <StatCard label="Logged, waiting for confirmation" icon="check" value={logged.filter((t) => !t.contribution_verified).length} hint="In Receipts to confirm" href="/accounts/client-proofs" />
         <StatCard
           label="Ready to post"
           icon="check"
@@ -161,7 +161,7 @@ export default async function AccountsInflowsPage() {
         )}
         <ControlNote title="Who does what">
           Accounts records the money and the branch; the branch officer chooses the member and plan but can&apos;t change the amount, date or reference;
-          the Branch Manager verifies; and the receipt you raise in Savings pay-ins is approved by someone else before it posts.
+          then the Receipts Confirmation Accountant confirms it, which credits the plan and posts the receipt.
         </ControlNote>
       </Card>
 
