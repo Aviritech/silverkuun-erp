@@ -37,6 +37,8 @@ export type PaymentProof = {
   inflow_status: string | null;
   receipt_no: string | null;
   receipt_status: string | null;
+  plan_chosen_by_name: string | null;
+  plan_chosen_at: string | null;
 };
 
 export const PROOF_BUCKET = "client-payment-proofs";

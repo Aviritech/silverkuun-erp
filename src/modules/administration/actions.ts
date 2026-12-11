@@ -800,3 +800,24 @@ export async function returnTopUp(topUpId: string, _prev: ActionState, formData:
   revalidatePath("/administration", "layout");
   return { ok: true };
 }
+
+/** The Operations officer chooses the plan (and what it is for) for a payment receipt waiting for confirmation. */
+export async function choosePaymentReceiptPlan(
+  receiptId: string,
+  memberId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireModule(administrationModule);
+  const planId = String(formData.get("member_plan_id") ?? "");
+  const inflowType = String(formData.get("inflow_type") ?? "");
+  if (!planId) return { fieldErrors: { member_plan_id: "Choose the plan" } };
+  if (inflowType !== "contribution" && inflowType !== "top_up") return { fieldErrors: { inflow_type: "Say what the money is for" } };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("choose_payment_receipt_plan", { p_id: receiptId, p_member_plan_id: planId, p_inflow_type: inflowType });
+  if (error) return { error: friendlyDbError(error) };
+  revalidatePath("/administration/payment-receipts");
+  revalidatePath(memberPath(memberId));
+  revalidatePath("/accounts/client-proofs");
+  return { ok: true, message: "Plan saved. It's with the Receipts Confirmation Accountant now." };
+}

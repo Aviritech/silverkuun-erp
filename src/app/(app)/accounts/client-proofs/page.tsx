@@ -19,7 +19,6 @@ import { listPaymentProofs } from "@/modules/clients/proofs";
 
 const method = (m: string) => PAYMENT_METHODS[m as keyof typeof PAYMENT_METHODS] ?? m;
 
-type PlanRow = { id: string; member_id: string; status: string; start_date: string; plan_types: { name: string } | null };
 type BranchContribution = {
   id: string;
   member_id: string;
@@ -65,12 +64,6 @@ export default async function ReceiptsToConfirmPage() {
   const decided = mine.filter((p) => p.status === "accepted" || p.status === "rejected").slice(0, 40);
   const recorded = (contributionsRes.data ?? []) as BranchContribution[];
 
-  const memberIds = [...new Set(waiting.map((p) => p.member_id))];
-  const { data: planData, error } = memberIds.length
-    ? await supabase.from("member_plans").select("id, member_id, status, start_date, plan_types(name)").in("member_id", memberIds).eq("status", "active")
-    : { data: [], error: null };
-  if (error) throw dbFailure(error);
-  const plans = (planData ?? []) as unknown as PlanRow[];
   const sum = waiting.reduce((s, p) => s + Number(p.amount), 0) + recorded.reduce((s, c) => s + Number(c.amount), 0);
   const branchBanks = (branchId: string) => banks.filter((b) => b.is_active && b.branch_id === branchId).map((b) => ({ id: b.id, name: b.name }));
 
@@ -79,7 +72,7 @@ export default async function ReceiptsToConfirmPage() {
       <PageHeader
         eyebrow="Member receipts"
         title="Receipts to confirm"
-        description="Every member receipt comes straight here: receipts staff upload for their clients, receipts Operations uploads, and contributions branches recorded. The Receipts Confirmation Accountant checks each against the bank or cash book, names the plan and the account the money reached, and confirms it. Confirming credits the member's plan and posts the receipt in one step. If the money isn't there or the receipt is wrong, reject it with the reason and the sender sees it."
+        description="Every member receipt comes here: receipts staff upload for their clients, receipts Operations uploads, and contributions branches recorded. The branch's Operations officer chooses the plan. The Receipts Confirmation Accountant checks each against the bank or cash book, names the account the money reached, and confirms it. Confirming credits the member's plan and posts the receipt in one step. If the money isn't there or the receipt is wrong, reject it with the reason and the sender sees it."
       />
       <StatGrid>
         <StatCard
@@ -112,9 +105,6 @@ export default async function ReceiptsToConfirmPage() {
         ) : (
           <div className="space-y-4">
             {waiting.map((p) => {
-              const memberPlans = plans
-                .filter((pl) => pl.member_id === p.member_id)
-                .map((pl) => ({ id: pl.id, label: `${pl.plan_types?.name ?? "Plan"} · from ${formatDate(pl.start_date)}` }));
               const ownProof = p.submitted_by === staff.id;
               const canDecide = confirmerBranches.has(p.branch_id) && !ownProof;
               return (
@@ -124,7 +114,7 @@ export default async function ReceiptsToConfirmPage() {
                       <span className="font-mono text-xs">{p.proof_no}</span> · {p.member_name}
                       {p.membership_no && <span className="text-zinc-500"> ({p.membership_no})</span>} · {formatMoney(p.amount)} ·{" "}
                       {INFLOW_TYPES[p.inflow_type].label}
-                      {p.plan_name && <span className="text-zinc-500"> · {p.plan_name}</span>}
+                      {p.plan_name ? <span className="text-zinc-500"> · {p.plan_name}</span> : <span className="text-amber-700"> · no plan yet</span>}
                     </p>
                     <span className="text-xs text-zinc-500">
                       {p.branch_name} · paid {formatDate(p.paid_on)} · {method(p.payment_method)}
@@ -151,13 +141,16 @@ export default async function ReceiptsToConfirmPage() {
                   {canDecide && (
                     <div className="mt-3 flex flex-wrap items-start gap-3">
                       {p.member_status === "approved" && (
-                        <ProofAcceptForm
-                          action={acceptClientProof.bind(null, p.id)}
-                          banks={branchBanks(p.branch_id)}
-                          plans={memberPlans}
-                          inflowType={p.inflow_type}
-                          planId={p.member_plan_id}
-                        />
+                        p.member_plan_id ? (
+                          <ProofAcceptForm
+                            action={acceptClientProof.bind(null, p.id)}
+                            banks={branchBanks(p.branch_id)}
+                            inflowType={p.inflow_type}
+                            planName={`${p.plan_name ?? "Plan"}${p.plan_chosen_by_name ? ` · chosen by ${p.plan_chosen_by_name}` : ""}`}
+                          />
+                        ) : (
+                          <p className="self-center text-xs text-amber-700">Waiting for the branch&apos;s Operations officer to choose the plan.</p>
+                        )
                       )}
                       <ReasonForm
                         action={rejectClientProof.bind(null, p.id)}
