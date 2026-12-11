@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { saveTransaction } from "@/modules/accounts/actions";
 import { TransactionForm, type TransactionDefaults } from "@/modules/accounts/components/transaction-form";
 import { accountsModule } from "@/modules/accounts/module";
+import { loanPaymentText } from "@/modules/accounts/loan-payment-text";
 import { listBankAccounts, listLoanOptions, listMemberOptions, listPostingRules, loadDimensionChoices } from "@/modules/accounts/queries";
 
 export default async function NewTransactionPage({ searchParams }: { searchParams: Promise<{ direction?: string; line?: string; bill?: string; loan?: string }> }) {
@@ -64,13 +65,13 @@ export default async function NewTransactionPage({ searchParams }: { searchParam
   const forLoan = loan ? loans.find((l) => l.id === loan) : undefined;
   if (forLoan) {
     const repaying = forLoan.status === "active";
+    const kind = repaying ? "loan_repayment" : "loan_disbursement";
     defaults = {
-      transaction_type: repaying ? "loan_repayment" : "loan_disbursement",
+      transaction_type: kind,
       loan_id: forLoan.id,
       member_id: forLoan.member_id,
-      counterparty: forLoan.member_name,
       amount: repaying ? (forLoan.overdue ? String(forLoan.overdue) : "") : forLoan.approved_amount,
-      description: repaying ? `Repayment on loan ${forLoan.loan_no}` : `Disbursement of loan ${forLoan.loan_no} to ${forLoan.member_name}`,
+      ...loanPaymentText(forLoan, kind),
     };
   }
 
