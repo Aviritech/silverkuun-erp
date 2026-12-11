@@ -186,7 +186,7 @@ beforeAll(async () => {
 });
 
 describe("receipts", () => {
-  it("needs evidence, a plan and Operations' check, then posts a balanced journal to the member's savings when someone else approves", async () => {
+  it("needs evidence and a plan, then posts a balanced journal to the member's savings when someone else approves", async () => {
     const txn = await draft(LAGOS_ACCOUNTANT, { direction: "receipt", type: "member_savings", amount: 50000, member: memberId });
     expect(txn.status).toBe("draft");
 
@@ -199,9 +199,7 @@ describe("receipts", () => {
     );
     await setPlan(txn.id, await newPlan());
     await commitAs(LAGOS_ACCOUNTANT, () => db.query("select submit_finance_transaction($1)", [txn.id]));
-    await expect(commitAs(CONFIRMER, () => db.query("select approve_finance_transaction($1)", [txn.id]))).rejects.toThrow(
-      /Operations has to confirm/,
-    );
+    // Operations may still check it, but the Receipts Confirmation Accountant doesn't wait for that (2026-12-11).
     await commitAs(OFFICER, () => db.query("select confirm_member_receipt($1, 'Matches the passbook')", [txn.id]));
 
     // Only the Receipts Confirmation Accountant credits a member's account, not the accountants or the controller.
@@ -625,9 +623,8 @@ describe("Operations confirms member receipts", () => {
 
     await commitAs(LAGOS_ACCOUNTANT, () => db.query("update finance_transactions set amount = 5000 where id = $1", [txn.id]));
     await commitAs(LAGOS_ACCOUNTANT, () => db.query("select submit_finance_transaction($1)", [txn.id]));
-    await expect(commitAs(CONFIRMER, () => db.query("select approve_finance_transaction($1)", [txn.id]))).rejects.toThrow(
-      /Operations has to confirm/,
-    );
+    const again = await db.query<{ ops_confirmed_at: string | null }>("select ops_confirmed_at from finance_transactions where id = $1", [txn.id]);
+    expect(again.rows[0].ops_confirmed_at).toBeNull();
   });
 
   it("can't be forged, and the plan must be the member's", async () => {
@@ -1341,5 +1338,21 @@ describe("the Payments Approver", () => {
     await expect(commitAs(PAYMENTS_APPROVER, () => db.query("select approve_finance_transaction($1)", [fee.id]))).rejects.toThrow(
       /can't approve this transaction/,
     );
+  });
+});
+
+describe("other receipts Accounts sends for confirmation", () => {
+  it("raises a refund received and the Receipts Confirmation Accountant confirms it", async () => {
+    const txn = await draft(LAGOS_ACCOUNTANT, { direction: "receipt", type: "refund_received", amount: 12000 });
+    await attach(LAGOS_ACCOUNTANT, txn);
+    await commitAs(LAGOS_ACCOUNTANT, () => db.query("select submit_finance_transaction($1)", [txn.id]));
+    await commitAs(CONFIRMER, () => db.query("select approve_finance_transaction($1)", [txn.id]));
+    const row = await txnRow(txn.id);
+    expect(row.status).toBe("posted");
+    const credit = await db.query<{ credit: string }>(
+      "select l.credit from journal_lines l join finance_transactions t on t.journal_entry_id = l.entry_id where t.id = $1 and l.account_code = '5300'",
+      [txn.id],
+    );
+    expect(Number(credit.rows[0].credit)).toBe(12000);
   });
 });

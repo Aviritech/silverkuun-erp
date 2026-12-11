@@ -1,17 +1,18 @@
 import Link from "next/link";
+import { ActionButton } from "@/components/action-button";
 import { ControlNote, StatCard, StatGrid } from "@/components/dashboard";
-import { Badge, Card, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, ButtonLink, Card, EmptyState, PageHeader } from "@/components/ui";
 import { requireModule, requirePermission } from "@/lib/auth/session";
 import { dbFailure } from "@/lib/db-errors";
 import { formatDate, formatDateTime, formatMoney, formatMoneyShort } from "@/lib/format";
 import { listOrg } from "@/lib/org";
 import { createClient } from "@/lib/supabase/server";
-import { acceptClientProof, confirmBranchContribution, rejectClientProof } from "@/modules/accounts/actions";
+import { acceptClientProof, approveTransaction, confirmBranchContribution, declineTransaction, rejectClientProof } from "@/modules/accounts/actions";
 import { ContributionPostForm } from "@/modules/accounts/components/contribution-post-form";
 import { ProofAcceptForm } from "@/modules/accounts/components/proof-accept-form";
 import { ReasonForm } from "@/modules/accounts/components/reason-form";
 import { accountsModule } from "@/modules/accounts/module";
-import { listBankAccounts } from "@/modules/accounts/queries";
+import { listBankAccounts, listPostingRules } from "@/modules/accounts/queries";
 import { INFLOW_TYPES } from "@/modules/accounts/top-ups";
 import { CONTRIBUTION_KINDS, PAYMENT_METHODS } from "@/modules/administration/constants";
 import { PROOF_STATUSES } from "@/modules/clients/proof-constants";
@@ -39,6 +40,21 @@ type BranchContribution = {
   inflow_no: string | null;
   inflow_bank_account_id: string | null;
 };
+type AccountsReceipt = {
+  id: string;
+  txn_no: string;
+  transaction_type: string;
+  txn_date: string;
+  amount: string;
+  branch_id: string;
+  counterparty: string | null;
+  reference: string | null;
+  description: string;
+  created_by: string;
+  submitted_by: string | null;
+  submitted_at: string | null;
+  members: { first_name: string; last_name: string } | null;
+};
 
 /**
  * Member receipts go straight to the Receipts Confirmation Accountant: receipts uploaded by staff for their clients and
@@ -49,14 +65,27 @@ export default async function ReceiptsToConfirmPage() {
   await requireModule(accountsModule);
   const staff = await requirePermission("accounts.read");
   const supabase = await createClient();
-  const [proofs, banks, org, contributionsRes] = await Promise.all([
+  const [proofs, banks, org, contributionsRes, rules, receiptsRes] = await Promise.all([
     listPaymentProofs(),
     listBankAccounts(),
     listOrg(),
     supabase.rpc("contributions_to_confirm"),
+    listPostingRules(),
+    supabase
+      .from("finance_transactions")
+      .select("id, txn_no, transaction_type, txn_date, amount, branch_id, counterparty, reference, description, created_by, submitted_by, submitted_at, members(first_name, last_name)")
+      .eq("direction", "receipt")
+      .eq("status", "submitted")
+      .order("submitted_at")
+      .limit(200),
   ]);
   if (contributionsRes.error) throw dbFailure(contributionsRes.error);
+  if (receiptsRes.error) throw dbFailure(receiptsRes.error);
   const branchIds = new Set(org.branches.filter((b) => staff.permissions.hasForBranch("accounts.read", b)).map((b) => b.id));
+  const ruleName = new Map(rules.map((r) => [r.transaction_type, r.name]));
+  const branchName = new Map(org.branches.map((b) => [b.id, b.name]));
+  const accountsReceipts = (receiptsRes.data as unknown as AccountsReceipt[]).filter((t) => branchIds.has(t.branch_id));
+  const canRaise = staff.permissions.has("accounts.receipts.record");
   const confirmerBranches = new Set(org.branches.filter((b) => staff.permissions.hasForBranch("accounts.members.credit", b)).map((b) => b.id));
   const isConfirmer = confirmerBranches.size > 0;
   const mine = proofs.filter((p) => branchIds.has(p.branch_id));
@@ -72,6 +101,13 @@ export default async function ReceiptsToConfirmPage() {
       <PageHeader
         eyebrow="Member receipts"
         title="Receipts to confirm"
+        actions={
+          canRaise && (
+            <ButtonLink href="/accounts/transactions/new?direction=receipt" variant="secondary">
+              New receipt (refund, income…)
+            </ButtonLink>
+          )
+        }
         description="Every member receipt comes here: receipts staff upload for their clients, receipts Operations uploads, and contributions branches recorded. The branch's Operations officer chooses the plan. The Receipts Confirmation Accountant checks each against the bank or cash book, names the account the money reached, and confirms it. Confirming credits the member's plan and posts the receipt in one step. If the money isn't there or the receipt is wrong, reject it with the reason and the sender sees it."
       />
       <StatGrid>
@@ -163,6 +199,83 @@ export default async function ReceiptsToConfirmPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+      </Card>
+
+      <Card title={`Receipts from Accounts (${accountsReceipts.length})`}>
+        {accountsReceipts.length === 0 ? (
+          <EmptyState>
+            None waiting. Accounts raises other receipts, such as refunds, fees or income, with New receipt and sends them for confirmation; they appear here.
+          </EmptyState>
+        ) : (
+          <div className="-mx-5 -my-5 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-zinc-100 text-xs text-zinc-500">
+                <tr>
+                  <th className="px-5 py-2.5 font-medium">Receipt</th>
+                  <th className="px-5 py-2.5 font-medium">From</th>
+                  <th className="px-5 py-2.5 font-medium">Date</th>
+                  <th className="px-5 py-2.5 text-right font-medium">Amount</th>
+                  <th className="px-5 py-2.5 font-medium">Decide</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accountsReceipts.map((t) => {
+                  const own = staff.id === t.created_by || staff.id === t.submitted_by;
+                  return (
+                    <tr key={t.id} className="border-b border-zinc-100 align-top last:border-0">
+                      <td className="px-5 py-3">
+                        <Link href={`/accounts/transactions/${t.id}`} className="font-mono text-xs underline">
+                          {t.txn_no}
+                        </Link>
+                        <span className="block text-xs text-zinc-500">
+                          {ruleName.get(t.transaction_type) ?? t.transaction_type} · {branchName.get(t.branch_id)}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3">
+                        {t.members ? `${t.members.first_name} ${t.members.last_name}` : (t.counterparty ?? "—")}
+                        <span className="block text-xs text-zinc-500">{t.description}</span>
+                      </td>
+                      <td className="px-5 py-3">
+                        {formatDate(t.txn_date)}
+                        {t.reference && <span className="block font-mono text-xs text-zinc-500">{t.reference}</span>}
+                      </td>
+                      <td className="px-5 py-3 text-right tabular-nums">{formatMoney(t.amount)}</td>
+                      <td className="px-5 py-3">
+                        {!isConfirmer || !confirmerBranches.has(t.branch_id) ? (
+                          <span className="text-xs text-zinc-500">Waiting for the Receipts Confirmation Accountant</span>
+                        ) : own ? (
+                          <span className="text-xs text-zinc-500">You prepared this, so you can&apos;t confirm it.</span>
+                        ) : (
+                          <div className="flex flex-wrap items-start gap-2">
+                            <ActionButton
+                              action={approveTransaction.bind(null, t.id)}
+                              label="Confirm and post"
+                              pendingLabel="Posting…"
+                              confirm={`Post ${t.txn_no} to the ledger?`}
+                            />
+                            <ReasonForm
+                              action={declineTransaction.bind(null, t.id, "returned")}
+                              openLabel="Return"
+                              submitLabel="Return"
+                              question="What needs correcting?"
+                              variant="secondary"
+                            />
+                            <ReasonForm
+                              action={declineTransaction.bind(null, t.id, "rejected")}
+                              openLabel="Reject"
+                              submitLabel="Reject"
+                              question="Why is this being rejected?"
+                            />
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </Card>

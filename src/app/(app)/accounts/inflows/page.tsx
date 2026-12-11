@@ -46,7 +46,7 @@ export default async function AccountsInflowsPage() {
       <PageHeader
         eyebrow="Member receipts"
         title="Member inflows"
-        description="When money for a member reaches the company, record it here and say what it is for: their regular contribution or a top up. Search for the member to send it straight to their branch, or type the name on the transfer and choose the branch. That branch's officer confirms the member and logs it against their plan, and it goes straight to the Receipts Confirmation Accountant to confirm."
+        description="When money for a member reaches the company, record it here and say what it is for: a new contribution or a top up. Search for the member to send it straight to their branch, or type the name on the transfer and choose the branch. That branch's officer confirms the member and logs it against their plan, and it goes straight to the Receipts Confirmation Accountant to confirm."
         actions={<TopUpForm action={initiateTopUp.bind(null, null)} branches={branches} banks={bankChoices} />}
       />
       <StatGrid>

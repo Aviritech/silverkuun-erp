@@ -80,7 +80,7 @@ export default async function InflowsFromAccountsPage() {
       <PageHeader
         eyebrow="Member money"
         title="Inflows from Accounts"
-        description="Accounts records money it receives for a member, says whether it is a regular contribution or a top up, and sends it to the member's branch. Find the member and log it against their plan, or send it back if it isn't one of your members. Logged inflows go to the Branch Manager to verify, then to Accounts to post."
+        description="Accounts records money it receives for a member, says whether it is a new contribution or a top up, and sends it to the member's branch. Find the member and log it against their plan, or send it back if it isn't one of your members. Logged inflows go to the Branch Manager to verify, then to Accounts to post."
       />
       <StatGrid>
         <StatCard label="Waiting to be logged" icon="clock" tone={waiting.length ? "warn" : "neutral"} value={waiting.length} hint={`${formatMoneyShort(total)} in total`} />
