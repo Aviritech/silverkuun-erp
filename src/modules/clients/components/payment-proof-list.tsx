@@ -16,9 +16,9 @@ const INFLOW_STAGE: Record<string, string> = {
   cancelled: "Accounts cancelled the inflow",
 };
 
-/** The proofs a staff member sent, newest first, with where each one is. */
+/** Payment receipts sent for confirmation, newest first, with where each one is. */
 export function PaymentProofList({ proofs, showClient = true }: { proofs: (PaymentProof & { file_url: string | null })[]; showClient?: boolean }) {
-  if (proofs.length === 0) return <EmptyState>No payment proofs sent yet.</EmptyState>;
+  if (proofs.length === 0) return <EmptyState>No payment receipts sent yet.</EmptyState>;
   return (
     <ul className="divide-y divide-zinc-100 text-sm">
       {proofs.map((p) => {
@@ -46,6 +46,12 @@ export function PaymentProofList({ proofs, showClient = true }: { proofs: (Payme
                   {p.decided_by_name}: {p.decision_note}
                 </p>
               )}
+              {p.status === "accepted" && p.receipt_no && (
+                <p className="mt-1 text-xs text-emerald-700">
+                  Confirmed by {p.decided_by_name} · receipt {p.receipt_no} {p.receipt_status === "posted" ? "credited to the plan" : `(${p.receipt_status})`}
+                  {p.plan_name && <> · {p.plan_name}</>}
+                </p>
+              )}
               {p.status === "accepted" && p.inflow_no && (
                 <p className="mt-1 text-xs text-emerald-700">
                   Inflow {p.inflow_no}: {INFLOW_STAGE[p.inflow_status ?? ""] ?? p.inflow_status}
@@ -59,7 +65,7 @@ export function PaymentProofList({ proofs, showClient = true }: { proofs: (Payme
                   action={withdrawPaymentProof.bind(null, p.id)}
                   label="Withdraw"
                   variant="secondary"
-                  confirm={`Withdraw ${p.proof_no}? Accounts won't check it.`}
+                  confirm={`Withdraw ${p.proof_no}? It won't be confirmed.`}
                 />
               )}
             </div>

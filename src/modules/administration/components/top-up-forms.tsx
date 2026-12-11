@@ -87,7 +87,7 @@ export function LogTopUpForm({
             </Field>
           </div>
           <p className="text-xs text-zinc-500 sm:col-span-2">
-            The amount, date and reference are the ones Accounts recorded. Change what it is for only if the member&apos;s plan shows Accounts got it wrong. After you log it, the Branch Manager verifies it and Accounts posts it.
+            The amount, date and reference are the ones Accounts recorded. Change what it is for only if the member&apos;s plan shows Accounts got it wrong. After you log it, it goes straight to the Receipts Confirmation Accountant to confirm.
           </p>
         </div>
       )}

@@ -14,7 +14,6 @@ import {
   requestRollover,
   approveMember,
   marketerReview,
-  recordContribution,
   recordDocumentIssue,
   removeDocument,
   returnMember,
@@ -26,6 +25,8 @@ import {
 } from "@/modules/administration/actions";
 import { ActionButton } from "@/components/action-button";
 import { ReturnedSignupCard } from "@/modules/clients/components/returned-signup-card";
+import { sendPaymentProof } from "@/modules/clients/actions";
+import { PaymentProofForm } from "@/modules/clients/components/payment-proof-form";
 import { openFixLinkFor } from "@/modules/clients/queries";
 import { DocumentUpload } from "@/modules/administration/components/document-upload";
 import { signMemberDocument } from "@/modules/signatures/actions";
@@ -34,7 +35,6 @@ import { SignatureList } from "@/modules/signatures/components/signature-list";
 import { ApprovalForm } from "@/modules/administration/components/approval-form";
 import { MemberKyc } from "@/modules/administration/components/member-kyc";
 import {
-  ContributionForm,
   IssueForm,
   SendToStaffForm,
   StaffConfirmForm,
@@ -235,6 +235,25 @@ export default async function MemberPage({
           listPlanRollovers(),
         ])
       : [[], [], [], []];
+  // Receipts uploaded for this member that the Receipts Confirmation Accountant hasn't confirmed yet.
+  type WaitingReceipt = { id: string; proof_no: string; amount: string; paid_on: string; inflow_type: string; member_plan_id: string | null };
+  const waitingReceipts: WaitingReceipt[] =
+    tab === "plans"
+      ? (((
+          await (await createClient())
+            .from("client_payment_proofs")
+            .select("id, proof_no, amount, paid_on, inflow_type, member_plan_id")
+            .eq("member_id", member.id)
+            .eq("status", "submitted")
+            .order("submitted_at")
+        ).data ?? []) as WaitingReceipt[])
+      : [];
+  const receiptLine = (r: WaitingReceipt) => (
+    <li key={r.id}>
+      <span className="font-mono">{r.proof_no}</span> · {formatMoney(r.amount)} {r.inflow_type === "top_up" ? "top up" : "contribution"} paid{" "}
+      {formatDate(r.paid_on)}: waiting for the Receipts Confirmation Accountant
+    </li>
+  );
   const planTypeOf = new Map(planTypes.map((p) => [p.code, p]));
   const todayIso = new Date().toISOString().slice(0, 10);
   const memberLiquidations = liquidations.filter((l) => l.member_id === member.id);
@@ -588,6 +607,11 @@ export default async function MemberPage({
           title="Plans and contributions"
           actions={canManage && <PlanForm action={addPlan.bind(null, member.id)} planTypes={planTypes} />}
         >
+          {waitingReceipts.some((r) => !r.member_plan_id) && (
+            <ul className="mb-4 space-y-1 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+              {waitingReceipts.filter((r) => !r.member_plan_id).map(receiptLine)}
+            </ul>
+          )}
           {plans.length === 0 ? (
             <EmptyState>No plans yet.</EmptyState>
           ) : (
@@ -875,9 +899,16 @@ export default async function MemberPage({
                         </table>
                       </div>
                     )}
+                    {waitingReceipts.some((r) => r.member_plan_id === plan.id) && (
+                      <ul className="space-y-1 border-t border-zinc-100 bg-amber-50 p-4 text-xs text-amber-900">
+                        {waitingReceipts.filter((r) => r.member_plan_id === plan.id).map(receiptLine)}
+                      </ul>
+                    )}
                     {plan.status === "active" && can("contributions.record") && (
                       <div className="flex flex-wrap gap-2 border-t border-zinc-100 p-4">
-                        <ContributionForm action={recordContribution.bind(null, member.id)} planId={plan.id} />
+                        {approved && (
+                          <PaymentProofForm action={sendPaymentProof} memberId={member.id} planId={plan.id} openLabel="Record contribution (upload receipt)" />
+                        )}
                         <ButtonLink href="/administration/inflows" variant="secondary">
                           Inflows from Accounts
                         </ButtonLink>

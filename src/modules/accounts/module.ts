@@ -10,7 +10,7 @@ export const accountsModule: DepartmentModule = {
     { section: "Workspace", label: "Overview", href: "/accounts" },
     { section: "Workspace", label: "Savings pay-ins", href: "/accounts/contributions", permission: "accounts.receipts.record" },
     { section: "Workspace", label: "Member inflows", href: "/accounts/inflows", permission: "accounts.receipts.record" },
-    { section: "Workspace", label: "Client payment proofs", href: "/accounts/client-proofs", permission: "accounts.receipts.record" },
+    { section: "Workspace", label: "Receipts to confirm", href: "/accounts/client-proofs", permission: "accounts.read" },
     { section: "Workspace", label: "Receivables aging", href: "/accounts/receivables", permission: "accounts.read" },
     { section: "Workspace", label: "Payables", href: "/accounts/bills", permission: "accounts.read" },
     { section: "Workspace", label: "Suppliers", href: "/accounts/suppliers", permission: "accounts.read" },

@@ -80,5 +80,5 @@ export const TOP_UP_STATUSES: Record<TopUpStatus, { label: string; tone: "amber"
 export function loggedStage(r: Pick<TopUpRow, "contribution_verified" | "contribution_status">): string {
   if (r.contribution_status === "posted") return "Posted to the member's savings";
   if (r.contribution_status) return "Receipt raised in Accounts, waiting for approval";
-  return r.contribution_verified ? "Verified: ready to post in Savings pay-ins" : "Waiting for the Branch Manager to verify";
+  return r.contribution_verified ? "Verified: ready to post in Savings pay-ins" : "Waiting for the Receipts Confirmation Accountant";
 }

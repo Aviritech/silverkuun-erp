@@ -7,7 +7,7 @@ import { INFLOW_TYPES, type InflowType } from "@/modules/accounts/top-ups";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
-/** Accounts accepts a staff member's payment proof: which account the money reached, what it is for, and the plan. */
+/** The Receipts Confirmation Accountant confirms a payment receipt: the account the money reached, what it is for, and the plan. */
 export function ProofAcceptForm({
   action,
   banks,
@@ -22,7 +22,7 @@ export function ProofAcceptForm({
   planId: string | null;
 }) {
   return (
-    <InlineForm action={action} openLabel="Accept and send to branch" submitLabel="Accept and send to branch" variant="primary">
+    <InlineForm action={action} openLabel="Confirm and credit" submitLabel="Confirm and credit the plan" variant="primary">
       {(e) => (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Paid into" error={e.bank_account_id}>
@@ -44,9 +44,9 @@ export function ProofAcceptForm({
               ))}
             </Select>
           </Field>
-          <Field label="Plan (optional, the branch can choose)" error={e.member_plan_id}>
-            <Select name="member_plan_id" defaultValue={planId ?? ""}>
-              <option value="">Let the branch choose</option>
+          <Field label="Plan" error={e.member_plan_id}>
+            <Select name="member_plan_id" required defaultValue={planId ?? (plans.length === 1 ? plans[0].id : "")}>
+              <option value="">Choose the plan</option>
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
@@ -54,7 +54,7 @@ export function ProofAcceptForm({
               ))}
             </Select>
           </Field>
-          <Field label="Note for the branch (optional)" error={e.note}>
+          <Field label="Note (optional)" error={e.note}>
             <Textarea name="note" rows={1} maxLength={500} />
           </Field>
         </div>

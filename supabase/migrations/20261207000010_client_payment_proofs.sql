@@ -297,6 +297,8 @@ revoke all on function public.reject_client_payment_proof(uuid, text) from publi
 grant execute on function public.reject_client_payment_proof(uuid, text) to authenticated;
 
 -- Proofs with the names the pages show: the sender sees their own; Accounts sees its branches'.
+-- Dropped first so this file can be re-run after 20261211000001 widened the result.
+drop function if exists public.client_payment_proof_list();
 create or replace function public.client_payment_proof_list()
 returns table (
   id uuid, proof_no text, member_id uuid, member_name text, membership_no text, member_status text,
