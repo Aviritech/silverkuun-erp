@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { loanPaymentText } from "../loan-payment-text";
 import { useFormAction } from "@/lib/use-form-action";
 import {
   Button,
@@ -87,6 +88,8 @@ export function TransactionForm({
   const [billId, setBillId] = useState(defaults.supplier_bill_id ?? "");
   const [loanId, setLoanId] = useState(defaults.loan_id ?? "");
   const [memberId, setMemberId] = useState(defaults.member_id ?? "");
+  const [counterparty, setCounterparty] = useState(defaults.counterparty ?? "");
+  const [description, setDescription] = useState(defaults.description ?? "");
   const [currency, setCurrency] = useState(defaults.currency ?? "NGN");
   const [foreign, setForeign] = useState({
     amount: defaults.foreign_amount ?? "",
@@ -234,6 +237,15 @@ export function TransactionForm({
                 const chosen = loans.find((l) => l.id === ev.target.value);
                 if (chosen && loanStatus === "approved")
                   setAmount(chosen.approved_amount);
+                // The beneficiary and description name the loan, so they follow it.
+                if (chosen) {
+                  const text = loanPaymentText(
+                    chosen,
+                    loanStatus === "active" ? "loan_repayment" : "loan_disbursement",
+                  );
+                  setCounterparty(text.counterparty);
+                  setDescription(text.description);
+                }
               }}
             >
               <option value="">Choose</option>
@@ -376,7 +388,8 @@ export function TransactionForm({
         >
           <Input
             name="counterparty"
-            defaultValue={defaults.counterparty ?? ""}
+            value={counterparty}
+            onChange={(ev) => setCounterparty(ev.target.value)}
           />
         </Field>
         <Field
@@ -482,7 +495,8 @@ export function TransactionForm({
         <Textarea
           name="description"
           rows={2}
-          defaultValue={defaults.description ?? ""}
+          value={description}
+          onChange={(ev) => setDescription(ev.target.value)}
           required
         />
       </Field>
