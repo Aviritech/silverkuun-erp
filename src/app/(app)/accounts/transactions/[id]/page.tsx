@@ -348,13 +348,13 @@ export default async function TransactionPage({
             ))}
           {awaitingOps && (
             <p className="text-sm text-zinc-600">
-              Waiting for Operations to check the amount, member and plan
-              against the member&apos;s records before it can be confirmed.
+              Operations can also check the amount, member and plan against the
+              member&apos;s records, but confirmation doesn&apos;t wait for it.
             </p>
           )}
           {canReview && (
             <>
-              {!awaitingOps && (
+              {(
                 <ActionButton
                   action={approveTransaction.bind(null, txn.id)}
                   label={
@@ -385,7 +385,7 @@ export default async function TransactionPage({
               />
             </>
           )}
-          {txn.status === "submitted" && isPreparer && !awaitingOps && (
+          {txn.status === "submitted" && isPreparer && (
             <p className="text-sm text-zinc-600">
               Waiting for someone else to review it.
             </p>

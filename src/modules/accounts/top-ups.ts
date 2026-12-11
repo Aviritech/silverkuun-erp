@@ -63,7 +63,7 @@ export type InflowType = "contribution" | "top_up";
 
 /** What an inflow is for. Only a top up gets the top-up letter and counts in the plan's top-up total. */
 export const INFLOW_TYPES: Record<InflowType, { label: string; hint: string }> = {
-  contribution: { label: "Regular contribution", hint: "The member's usual payment on the plan" },
+  contribution: { label: "New contribution", hint: "The member's payment on the plan" },
   top_up: { label: "Top up", hint: "Extra money added to the plan" },
 };
 
