@@ -7,19 +7,17 @@ import { INFLOW_TYPES, type InflowType } from "@/modules/accounts/top-ups";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
-/** The Receipts Confirmation Accountant confirms a payment receipt: the account the money reached, what it is for, and the plan. */
+/** The Receipts Confirmation Accountant confirms a payment receipt: the account the money reached and what it is for. Operations chose the plan. */
 export function ProofAcceptForm({
   action,
   banks,
-  plans,
   inflowType,
-  planId,
+  planName,
 }: {
   action: Action;
   banks: { id: string; name: string }[];
-  plans: { id: string; label: string }[];
   inflowType: InflowType;
-  planId: string | null;
+  planName: string;
 }) {
   return (
     <InlineForm action={action} openLabel="Confirm and credit" submitLabel="Confirm and credit the plan" variant="primary">
@@ -44,15 +42,8 @@ export function ProofAcceptForm({
               ))}
             </Select>
           </Field>
-          <Field label="Plan" error={e.member_plan_id}>
-            <Select name="member_plan_id" required defaultValue={planId ?? (plans.length === 1 ? plans[0].id : "")}>
-              <option value="">Choose the plan</option>
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </Select>
+          <Field label="Plan (chosen by Operations)">
+            <p className="py-2 text-sm">{planName}</p>
           </Field>
           <Field label="Note (optional)" error={e.note}>
             <Textarea name="note" rows={1} maxLength={500} />

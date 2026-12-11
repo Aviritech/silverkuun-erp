@@ -18,7 +18,7 @@ export default async function ClientPaymentsPage() {
     <div className="max-w-5xl space-y-6">
       <PageHeader
         title="Client payments"
-        description="When a client you brought in pays, upload the receipt (transfer screenshot, teller or POS slip). It goes straight to the Receipts Confirmation Accountant, who checks the money arrived and credits it to the client's plan."
+        description="When a client you brought in pays, upload the receipt (transfer screenshot, teller or POS slip). The branch's Operations officer chooses the plan, then the Receipts Confirmation Accountant checks the money arrived and credits it."
         actions={
           clients.length > 0 && (
             <PaymentProofForm action={sendPaymentProof} clients={clients.map((c) => ({ member_id: c.member_id, full_name: c.full_name, membership_no: c.membership_no }))} />

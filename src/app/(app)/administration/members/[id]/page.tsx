@@ -251,7 +251,14 @@ export default async function MemberPage({
   const receiptLine = (r: WaitingReceipt) => (
     <li key={r.id}>
       <span className="font-mono">{r.proof_no}</span> · {formatMoney(r.amount)} {r.inflow_type === "top_up" ? "top up" : "contribution"} paid{" "}
-      {formatDate(r.paid_on)}: waiting for the Receipts Confirmation Accountant
+      {formatDate(r.paid_on)}:{" "}
+      {r.member_plan_id ? (
+        "waiting for the Receipts Confirmation Accountant"
+      ) : (
+        <Link href="/administration/payment-receipts" className="font-medium underline">
+          choose its plan in Payment receipts
+        </Link>
+      )}
     </li>
   );
   const planTypeOf = new Map(planTypes.map((p) => [p.code, p]));

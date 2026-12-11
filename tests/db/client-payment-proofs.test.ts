@@ -161,8 +161,16 @@ describe("payment proofs staff send for their clients", () => {
     await expect(commitAs(ABUJA_RECEIPTS, () => db.query("select accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rejects.toThrow(
       /not found/,
     );
-    // The plan is needed now: nobody in the branch picks it later.
-    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(/active plan/);
+    // The Operations officer chooses the plan; until then it can't be confirmed, and the confirmer can't pick one.
+    await expect(commitAs(CONFIRMER, () => db.query("select accept_client_payment_proof($1, $2)", [proof.id, lagosBank]))).rejects.toThrow(
+      /hasn't chosen the plan/,
+    );
+    await expect(commitAs(CONFIRMER, () => db.query("select choose_payment_receipt_plan($1, $2)", [proof.id, planId]))).rejects.toThrow(/not found/);
+    await expect(commitAs(ABUJA_OFFICER, () => db.query("select choose_payment_receipt_plan($1, $2)", [proof.id, planId]))).rejects.toThrow(/not found/);
+    const chosen = (
+      await commitAs(OFFICER, () => db.query<{ member_plan_id: string; plan_chosen_by: string }>("select * from choose_payment_receipt_plan($1, $2)", [proof.id, planId]))
+    ).rows[0];
+    expect(chosen).toMatchObject({ member_plan_id: planId, plan_chosen_by: OFFICER });
 
     const accepted = (
       await commitAs(CONFIRMER, () => db.query<Proof>("select * from accept_client_payment_proof($1, $2, null, $3, 'Seen on statement')", [proof.id, lagosBank, planId]))
@@ -204,6 +212,7 @@ describe("payment proofs staff send for their clients", () => {
     const officerSees = await commitAs(OFFICER, () => db.query<{ id: string }>("select * from client_payment_proof_list()"));
     expect(officerSees.rows.map((r) => r.id)).toContain(proof.id);
 
+    await commitAs(OFFICER, () => db.query("select choose_payment_receipt_plan($1, $2)", [proof.id, planId]));
     const accepted = (await commitAs(CONFIRMER, () => db.query<Proof>("select * from accept_client_payment_proof($1, $2, null, $3)", [proof.id, lagosBank, planId]))).rows[0];
     const c = (await db.query<{ kind: string; recorded_by: string }>("select * from contributions where id = $1", [accepted.contribution_id])).rows[0];
     expect(c).toMatchObject({ kind: "top_up", recorded_by: OFFICER });

@@ -46,6 +46,13 @@ export function PaymentProofList({ proofs, showClient = true }: { proofs: (Payme
                   {p.decided_by_name}: {p.decision_note}
                 </p>
               )}
+              {p.status === "submitted" && (
+                <p className="mt-1 text-xs text-zinc-600">
+                  {p.member_plan_id
+                    ? `Plan ${p.plan_name ?? ""} chosen by Operations · waiting for the Receipts Confirmation Accountant`
+                    : "With the branch's Operations officer to choose the plan"}
+                </p>
+              )}
               {p.status === "accepted" && p.receipt_no && (
                 <p className="mt-1 text-xs text-emerald-700">
                   Confirmed by {p.decided_by_name} · receipt {p.receipt_no} {p.receipt_status === "posted" ? "credited to the plan" : `(${p.receipt_status})`}
